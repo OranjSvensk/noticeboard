@@ -2,7 +2,13 @@
 
 Sample MCP settings for each tested CLI (see "Supported CLIs" in the [README](../README.md)). Each one points the CLI at the board's agent port, `http://127.0.0.1:8765/mcp` by default (see [architecture](../docs/architecture.md#default-ports)), and sends that agent's own token.
 
-> noticeboard 0.1 isn't built yet. I checked these files on 2026-11-28 against the MCP spike ([`spikes/mcp`](../spikes/mcp/)), which serves the same path with the same token check. Each CLI got its own agent name back from the spike's `whoami` tool.
+> I checked these files on 2026-11-28 against `noticeboard serve`, with tokens from `noticeboard token add`. Each CLI got its own agent name back from `whoami` and used the board's tools: Claude Code proposed a bounty, Codex CLI listed bounties and couldn't see that unapproved proposal, and Antigravity CLI was told the proposal didn't exist when it tried to claim it.
+
+To get a token for an agent:
+
+```powershell
+noticeboard token add wren
+```
 
 Every agent gets its own token from noticeboard. Never share one token between two agents: the board knows who is calling only from the token.
 
