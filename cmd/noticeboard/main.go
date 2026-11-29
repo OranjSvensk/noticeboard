@@ -33,7 +33,7 @@ const usage = `noticeboard: a bounty board for AI agents
 
 Usage:
   noticeboard serve [--db PATH] [--addr 127.0.0.1:8765] [--ui-addr 127.0.0.1:8766]
-  noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N] [--db PATH]
+  noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N] [--refuse-overlap] [--db PATH]
   noticeboard token add AGENT [--db PATH]
   noticeboard token list [--db PATH]
   noticeboard token revoke AGENT [--db PATH]
@@ -264,6 +264,7 @@ func project(args []string, out io.Writer) error {
 	db := fs.String("db", defaultDBPath(), "board database file")
 	lease := fs.Int("lease-minutes", 0, "how long a claim lasts without a note (default 30)")
 	maxActive := fs.Int("max-active", 0, "claims one agent may hold at once (default 1, -1 for no limit)")
+	refuse := fs.Bool("refuse-overlap", false, "refuse claims whose scope overlaps active work (default: warn)")
 	pos, err := flags(fs, args[1:])
 	if err != nil {
 		return err
@@ -271,7 +272,7 @@ func project(args []string, out io.Writer) error {
 	if len(pos) < 1 || len(pos) > 2 {
 		return errors.New("usage: noticeboard project add KEY [NAME]")
 	}
-	p := board.Project{Key: pos[0], LeaseMinutes: *lease, MaxActive: *maxActive}
+	p := board.Project{Key: pos[0], LeaseMinutes: *lease, MaxActive: *maxActive, RefuseOverlap: *refuse}
 	if len(pos) == 2 {
 		p.Name = pos[1]
 	}
@@ -287,9 +288,14 @@ func project(args []string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "Added project %s (%s): leases %d minutes, ", p.Key, p.Name, p.LeaseMinutes)
 	if p.MaxActive < 0 {
-		fmt.Fprintln(out, "no claim limit.")
+		fmt.Fprint(out, "no claim limit, ")
 	} else {
-		fmt.Fprintf(out, "%d active claim(s) per agent.\n", p.MaxActive)
+		fmt.Fprintf(out, "%d active claim(s) per agent, ", p.MaxActive)
+	}
+	if p.RefuseOverlap {
+		fmt.Fprintln(out, "overlapping scopes refused.")
+	} else {
+		fmt.Fprintln(out, "overlapping scopes warned about.")
 	}
 	return nil
 }

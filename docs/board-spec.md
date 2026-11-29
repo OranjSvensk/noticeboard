@@ -62,7 +62,7 @@ An agent can never edit a bounty it doesn't hold.
 1. **Atomic.** A claim is one database transaction that checks the bounty is `open`, unblocked by dependencies, and sets the holder. If two agents claim at once, one gets it and the other gets a clear "already claimed" answer.
 2. **Leases.** A claim has an expiry: 30 minutes by default, and a project can set its own length. Any progress note renews it. Agents can't ask for a longer lease in 0.1; the project setting is the only knob. Only `claimed` and `in_progress` work has a lease. Work in `needs_review` or `blocked` keeps its holder and never lapses; moving it back to `in_progress` starts a fresh lease. If it lapses, the bounty goes back to `open` with a note, so a crashed agent doesn't hold work forever.
 3. **One active claim per agent** by default, so an agent can't hoard. A project may raise this limit (a kanban "work in progress" limit).
-4. **Scope overlap warning.** Claiming a bounty whose `scope` overlaps another active claim returns a warning (and, by project setting, a refusal).
+4. **Scope overlap warning.** Claiming a bounty whose `scope` overlaps another active claim (`claimed` or `in_progress`) returns a warning (and, by project setting, a refusal: `noticeboard project add … --refuse-overlap`). Scopes are slash-separated globs: `**` matches any number of folders, `*` and `?` work within one name. Two scopes overlap if some file could match both; when that can't be told for sure, the board warns. The claim's note names the overlap, and both cards show a dot while both are active.
 
 ## 4. How agents reach the board (MCP)
 

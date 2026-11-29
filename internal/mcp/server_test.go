@@ -437,3 +437,26 @@ func TestInternalErrorsStayInTheLog(t *testing.T) {
 		t.Fatalf("log = %q", e.logs.lines)
 	}
 }
+
+func TestClaimOverlapWarning(t *testing.T) {
+	e := newEnv(t)
+	for _, scope := range []string{"internal/web/**", "internal/web/server.go"} {
+		if _, err := e.b.Create(ctx, person, board.NewBounty{Project: "NB", Title: "x", Scope: []string{scope}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var first, second struct {
+		Bounty struct {
+			Overlaps []string `json:"overlaps"`
+		} `json:"bounty"`
+		Warning string `json:"warning"`
+	}
+	mustCall(t, e.connect(t, "wren"), "claim_bounty", map[string]any{"id": "NB-1"}, &first)
+	if first.Warning != "" {
+		t.Fatalf("first claim warned: %q", first.Warning)
+	}
+	mustCall(t, e.connect(t, "nyx"), "claim_bounty", map[string]any{"id": "NB-2"}, &second)
+	if !strings.Contains(second.Warning, "overlaps NB-1") || len(second.Bounty.Overlaps) != 1 {
+		t.Fatalf("second claim: %+v", second)
+	}
+}

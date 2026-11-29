@@ -284,3 +284,28 @@ func TestLiveUpdates(t *testing.T) {
 	}
 	waitFor("event: change")
 }
+
+func TestOverlapDot(t *testing.T) {
+	b, srv := newUI(t)
+	if _, err := b.CreateProject(ctx, person, board.Project{Key: "NB", MaxActive: -1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"web/**", "web/static/app.js", "docs/**"} {
+		if _, err := b.Create(ctx, person, board.NewBounty{Project: "NB", Title: scope, Scope: []string{scope}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"NB-1", "NB-2", "NB-3"} {
+		if _, err := b.Claim(ctx, board.AgentActor("a"+id), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, body := get(t, srv.URL+"/p/NB/board")
+	if strings.Count(body, `class="overlap"`) != 2 || !strings.Contains(body, "Scope overlaps NB-2") {
+		t.Fatalf("want dots on NB-1 and NB-2 only: %s", body)
+	}
+	_, _, body = get(t, srv.URL+"/b/NB-1")
+	if !strings.Contains(body, "Overlaps") || !strings.Contains(body, `hx-get="/b/NB-2"`) {
+		t.Fatal("detail lacks the overlap line")
+	}
+}

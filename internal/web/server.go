@@ -316,7 +316,7 @@ func (s *server) message(err error) string {
 		return "This bounty changed since you opened it. Here is the current version; try again if it still applies."
 	}
 	for _, e := range []error{board.ErrNotFound, board.ErrInvalid, board.ErrNotAllowed,
-		board.ErrAlreadyClaimed, board.ErrTooManyClaims, board.ErrDependencies} {
+		board.ErrAlreadyClaimed, board.ErrTooManyClaims, board.ErrDependencies, board.ErrScopeOverlap} {
 		if errors.Is(err, e) {
 			return err.Error()
 		}

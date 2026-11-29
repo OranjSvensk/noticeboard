@@ -83,6 +83,18 @@ func (b *Board) take(ctx context.Context, a Actor, id, agent string, ifVersion i
 			}
 		}
 
+		// Scope overlap: a warning by default, a refusal if the project
+		// says so (board-spec section 3).
+		overlaps := []string{}
+		if len(bt.Scope) > 0 {
+			if overlaps, err = overlapping(ctx, tx, bt.Project, id, bt.Scope); err != nil {
+				return err
+			}
+		}
+		if len(overlaps) > 0 && p.RefuseOverlap {
+			return fmt.Errorf("%w: %s overlaps %s", ErrScopeOverlap, id, strings.Join(overlaps, ", "))
+		}
+
 		// Compare-and-set: the row only changes if it is still open and
 		// unchanged since we read it. The write lock already keeps other
 		// writers out; this is the second guard.
@@ -104,6 +116,9 @@ func (b *Board) take(ctx context.Context, a Actor, id, agent string, ifVersion i
 		text := "Claimed by " + agent + "."
 		if a.Kind == Person {
 			text = "Assigned to " + agent + "."
+		}
+		if len(overlaps) > 0 {
+			text += " Scope overlaps " + strings.Join(overlaps, ", ") + "."
 		}
 		if err := addNote(ctx, tx, id, a.Name, now, text); err != nil {
 			return err

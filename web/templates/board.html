@@ -29,6 +29,7 @@
     <span class="id">{{.ID}}</span>
     {{if ne .Priority "normal"}}<span class="prio">{{.Priority}}</span>{{end}}
     {{if .ChildrenTotal}}<span class="kids" title="Sub-bounties done">{{.ChildrenDone}}/{{.ChildrenTotal}} done</span>{{end}}
+    {{if .Overlaps}}<span class="overlap" title="Scope overlaps {{join .Overlaps ", "}}" aria-label="Scope overlaps {{join .Overlaps ", "}}">●</span>{{end}}
   </div>
   <h3>{{.Title}}</h3>
   {{if .Labels}}<ul class="labels">{{range .Labels}}<li>{{.}}</li>{{end}}</ul>{{end}}

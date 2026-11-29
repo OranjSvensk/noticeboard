@@ -8,7 +8,12 @@ import (
 
 // schemaVersion is stored in SQLite's user_version. Each later change to
 // the tables adds a step to migrate and raises this number.
-const schemaVersion = 2
+const schemaVersion = 3
+
+// schemaV3 lets a project refuse claims whose scope overlaps active work.
+var schemaV3 = []string{
+	`ALTER TABLE projects ADD COLUMN refuse_overlap INTEGER NOT NULL DEFAULT 0`,
+}
 
 // schemaV2 adds agent tokens. Only a hash of each token is stored.
 var schemaV2 = []string{
@@ -83,7 +88,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("board database has schema %d; this noticeboard only knows up to %d", v, schemaVersion)
 	}
 	// Each step runs once, in order, from the version the file is at.
-	steps := [][]string{schemaV1, schemaV2}
+	steps := [][]string{schemaV1, schemaV2, schemaV3}
 	for i := v; i < schemaVersion; i++ {
 		for _, stmt := range steps[i] {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {

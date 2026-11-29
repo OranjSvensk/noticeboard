@@ -16,6 +16,7 @@
     {{if .Bounty.Parent}}<dt>Part of</dt><dd><a href="#" hx-get="/b/{{.Bounty.Parent}}" hx-target="#detail">{{.Bounty.Parent}}</a></dd>{{end}}
     {{if .Bounty.DependsOn}}<dt>Waits on</dt><dd>{{range $i, $d := .Bounty.DependsOn}}{{if $i}}, {{end}}<a href="#" hx-get="/b/{{$d}}" hx-target="#detail">{{$d}}</a>{{end}}</dd>{{end}}
     {{if .Bounty.Scope}}<dt>Scope</dt><dd>{{range $i, $s := .Bounty.Scope}}{{if $i}}, {{end}}<code>{{$s}}</code>{{end}}</dd>{{end}}
+    {{if .Bounty.Overlaps}}<dt>Overlaps</dt><dd class="overlap-text">{{range $i, $o := .Bounty.Overlaps}}{{if $i}}, {{end}}<a href="#" hx-get="/b/{{$o}}" hx-target="#detail">{{$o}}</a>{{end}}</dd>{{end}}
     {{if .Bounty.Labels}}<dt>Labels</dt><dd>{{range $i, $l := .Bounty.Labels}}{{if $i}}, {{end}}{{$l}}{{end}}</dd>{{end}}
     {{if .Bounty.ChildrenTotal}}<dt>Sub-bounties</dt><dd>{{.Bounty.ChildrenDone}}/{{.Bounty.ChildrenTotal}} done</dd>{{end}}
   </dl>

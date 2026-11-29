@@ -94,7 +94,7 @@ func caller(req *sdk.CallToolRequest) (board.Actor, error) {
 var shown = []error{
 	board.ErrNotFound, board.ErrInvalid, board.ErrNotAllowed,
 	board.ErrAlreadyClaimed, board.ErrTooManyClaims,
-	board.ErrDependencies, board.ErrStaleVersion,
+	board.ErrDependencies, board.ErrStaleVersion, board.ErrScopeOverlap,
 }
 
 // toolError turns a board error into the message the agent reads. Anything

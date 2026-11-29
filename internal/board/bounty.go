@@ -36,8 +36,8 @@ func (b *Board) CreateProject(ctx context.Context, a Actor, p Project) (Project,
 	}
 	err := b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO projects (key, name, lease_minutes, max_active) VALUES (?, ?, ?, ?)`,
-			p.Key, p.Name, p.LeaseMinutes, p.MaxActive)
+			`INSERT INTO projects (key, name, lease_minutes, max_active, refuse_overlap) VALUES (?, ?, ?, ?, ?)`,
+			p.Key, p.Name, p.LeaseMinutes, p.MaxActive, p.RefuseOverlap)
 		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("%w: project %s already exists", ErrInvalid, p.Key)
 		}
@@ -52,7 +52,7 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 	if err := a.check(); err != nil {
 		return nil, err
 	}
-	rows, err := b.r.QueryContext(ctx, `SELECT key, name, lease_minutes, max_active FROM projects ORDER BY key`)
+	rows, err := b.r.QueryContext(ctx, `SELECT key, name, lease_minutes, max_active, refuse_overlap FROM projects ORDER BY key`)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 	var out []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.Key, &p.Name, &p.LeaseMinutes, &p.MaxActive); err != nil {
+		if err := rows.Scan(&p.Key, &p.Name, &p.LeaseMinutes, &p.MaxActive, &p.RefuseOverlap); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -71,8 +71,8 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 func loadProject(ctx context.Context, q querier, key string) (Project, error) {
 	p := Project{Key: key}
 	err := q.QueryRowContext(ctx,
-		`SELECT name, lease_minutes, max_active FROM projects WHERE key = ?`, key).
-		Scan(&p.Name, &p.LeaseMinutes, &p.MaxActive)
+		`SELECT name, lease_minutes, max_active, refuse_overlap FROM projects WHERE key = ?`, key).
+		Scan(&p.Name, &p.LeaseMinutes, &p.MaxActive, &p.RefuseOverlap)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, fmt.Errorf("%w: project %s", ErrNotFound, key)
 	}
@@ -351,9 +351,46 @@ func fillExtras(ctx context.Context, q querier, bt *Bounty) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return q.QueryRowContext(ctx,
+	if err := q.QueryRowContext(ctx,
 		`SELECT count(*), COALESCE(SUM(status = 'done'), 0) FROM bounties WHERE parent = ?`, bt.ID).
-		Scan(&bt.ChildrenTotal, &bt.ChildrenDone)
+		Scan(&bt.ChildrenTotal, &bt.ChildrenDone); err != nil {
+		return err
+	}
+	bt.Overlaps = []string{}
+	if leased(bt.Status) && len(bt.Scope) > 0 {
+		var err error
+		bt.Overlaps, err = overlapping(ctx, q, bt.Project, bt.ID, bt.Scope)
+		return err
+	}
+	return nil
+}
+
+// overlapping lists the active bounties in project, other than id, whose
+// scope overlaps scope.
+func overlapping(ctx context.Context, q querier, project, id string, scope []string) ([]string, error) {
+	rows, err := q.QueryContext(ctx,
+		`SELECT id, scope FROM bounties
+		 WHERE project = ? AND id <> ? AND status IN ('claimed', 'in_progress') AND scope <> '[]'
+		 ORDER BY id`, project, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var other, raw string
+		if err := rows.Scan(&other, &raw); err != nil {
+			return nil, err
+		}
+		var otherScope []string
+		if err := json.Unmarshal([]byte(raw), &otherScope); err != nil {
+			return nil, fmt.Errorf("scope of %s: %w", other, err)
+		}
+		if scopesOverlap(scope, otherScope) {
+			out = append(out, other)
+		}
+	}
+	return out, rows.Err()
 }
 
 // cleanList trims entries, drops empty ones and duplicates, and caps the

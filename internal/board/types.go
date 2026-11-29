@@ -95,6 +95,9 @@ type Project struct {
 	// hold in this project at once. Zero means the default, 1. A negative
 	// number means no limit.
 	MaxActive int
+	// RefuseOverlap turns the scope-overlap warning into a refusal: a claim
+	// whose scope overlaps another active claim fails.
+	RefuseOverlap bool
 }
 
 const (
@@ -126,6 +129,10 @@ type Bounty struct {
 	// this one, for the "2/3 done" badge.
 	ChildrenTotal int
 	ChildrenDone  int
+	// Overlaps lists the other active (claimed or in-progress) bounties in
+	// this project whose scope could touch the same files. It is filled
+	// only while this bounty is active itself.
+	Overlaps []string
 }
 
 // Note is one entry in a bounty's append-only log.
@@ -168,6 +175,7 @@ var (
 	ErrTooManyClaims  = errors.New("agent already holds its limit of claims")
 	ErrDependencies   = errors.New("dependencies not done")
 	ErrStaleVersion   = errors.New("bounty changed since it was read")
+	ErrScopeOverlap   = errors.New("scope overlaps active work")
 )
 
 // Length limits, so one caller can't fill the database with one field.

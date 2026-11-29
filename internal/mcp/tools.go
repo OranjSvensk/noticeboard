@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,6 +37,7 @@ type bountyView struct {
 	Version       int64    `json:"version"`
 	ChildrenTotal int      `json:"children_total,omitempty"`
 	ChildrenDone  int      `json:"children_done,omitempty"`
+	Overlaps      []string `json:"overlaps,omitempty" jsonschema:"other active bounties whose scope could touch the same files"`
 }
 
 type noteView struct {
@@ -51,6 +53,7 @@ func view(b *board.Bounty) bountyView {
 		Scope: nonNil(b.Scope), Labels: nonNil(b.Labels), DependsOn: nonNil(b.DependsOn),
 		Parent: b.Parent, ClaimedBy: b.ClaimedBy, CreatedBy: b.CreatedBy, Version: b.Version,
 		ChildrenTotal: b.ChildrenTotal, ChildrenDone: b.ChildrenDone,
+		Overlaps: b.Overlaps,
 	}
 	if !b.LeaseExpires.IsZero() {
 		v.LeaseExpires = b.LeaseExpires.UTC().Format(time.RFC3339)
@@ -120,6 +123,8 @@ type getOutput struct {
 
 type bountyOutput struct {
 	Bounty bountyView `json:"bounty"`
+	// Warning is set when a claim succeeded but deserves a second look.
+	Warning string `json:"warning,omitempty"`
 }
 
 func (t *tools) register(s *sdk.Server) {
@@ -207,7 +212,12 @@ func (t *tools) claim(ctx context.Context, req *sdk.CallToolRequest, in idInput)
 	if err != nil {
 		return nil, bountyOutput{}, t.toolError("claim_bounty", err)
 	}
-	return nil, bountyOutput{Bounty: view(b)}, nil
+	out := bountyOutput{Bounty: view(b)}
+	if len(b.Overlaps) > 0 {
+		out.Warning = "Claimed, but its scope overlaps " + strings.Join(b.Overlaps, ", ") +
+			", which another agent is working on. Check with get_bounty before editing the same files."
+	}
+	return nil, out, nil
 }
 
 // agentMoves are the only targets update_bounty accepts. Everything else

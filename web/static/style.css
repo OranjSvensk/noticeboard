@@ -110,3 +110,6 @@ input, select, textarea {
 .newform label { display: grid; gap: 2px; color: var(--muted); }
 .newform input, .newform textarea, .newform select { width: 100%; }
 .newform button { justify-self: start; }
+.overlap { color: #e8a317; margin-left: auto; font-size: 12px; }
+.kids + .overlap { margin-left: 0; }
+.overlap-text a { color: #e8a317; }
