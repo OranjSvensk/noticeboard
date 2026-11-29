@@ -5,6 +5,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -13,7 +16,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +44,9 @@ type server struct {
 	b    *board.Board
 	tmpl *template.Template
 	opts Options
+	// csrf is a random value made at start. Pages carry it, and every
+	// change must send it back in a header (see guardChanges).
+	csrf string
 }
 
 // person is who every UI request acts as: in 0.x, one person on one
@@ -56,13 +64,18 @@ func NewHandler(b *board.Board, opts Options) (http.Handler, error) {
 	if opts.Logf == nil {
 		opts.Logf = log.Printf
 	}
-	s := &server{b: b, opts: opts}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, err
+	}
+	s := &server{b: b, opts: opts, csrf: base64.RawURLEncoding.EncodeToString(raw)}
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"hue":         hue,
 		"rfc3339":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"clock":       func(t time.Time) string { return t.Local().Format("Jan 2 15:04") },
 		"leaseLeft":   s.leaseLeft,
 		"statusTitle": statusTitle,
+		"join":        strings.Join,
 	}).ParseFS(webfiles.Templates, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -81,7 +94,44 @@ func NewHandler(b *board.Board, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /b/{id}", s.detail)
 	mux.HandleFunc("GET /events", s.events)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
-	return loopbackOnly(secure(mux)), nil
+	mux.HandleFunc("GET /p/{key}/new", s.newForm)
+	mux.HandleFunc("POST /p/{key}/bounties", s.create)
+	mux.HandleFunc("POST /b/{id}/act", s.act)
+	return loopbackOnly(secure(s.guardChanges(mux))), nil
+}
+
+// guardChanges protects every request that changes something (anything
+// but GET and HEAD) from other web pages (cross-site request forgery):
+//
+//   - The request must carry the page's CSRF value in X-CSRF-Token. A page
+//     on another site can't read it, and can't set custom headers on a
+//     request to here without a permission check this server never grants.
+//   - If the browser says where the request came from (Sec-Fetch-Site or
+//     Origin), it must be this same site.
+func (s *server) guardChanges(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || u.Host != r.Host {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
+		}
+		got := r.Header.Get("X-CSRF-Token")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.csrf)) != 1 {
+			http.Error(w, "missing or wrong CSRF token; reload the page", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // loopbackOnly refuses any request whose Host isn't a loopback name. A web
@@ -139,7 +189,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/p/"+projects[0].Key, http.StatusSeeOther)
 		return
 	}
-	s.render(w, "page", pageData{})
+	s.render(w, "page", pageData{CSRF: s.csrf})
 }
 
 func (s *server) page(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +209,57 @@ func (s *server) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) detail(w http.ResponseWriter, r *http.Request) {
-	b, notes, err := s.b.Get(r.Context(), person, r.PathValue("id"))
+	s.renderDetail(w, r, r.PathValue("id"), "")
+}
+
+// moveButton is one action button in the detail panel.
+type moveButton struct {
+	To    board.Status
+	Label string
+}
+
+type detailData struct {
+	Bounty *board.Bounty
+	Notes  []board.Note
+	Moves  []moveButton
+	// CanAssign is true for an open bounty; Agents fills the suggestions.
+	CanAssign bool
+	Agents    []string
+	// Error, if set, is shown at the top of the panel.
+	Error string
+}
+
+// moveLabel names a move the way a person thinks of it.
+func moveLabel(from, to board.Status) string {
+	switch to {
+	case board.StatusOpen:
+		if from == board.StatusProposed {
+			return "Approve"
+		}
+		return "Release"
+	case board.StatusInProgress:
+		switch from {
+		case board.StatusNeedsReview:
+			return "Send back"
+		case board.StatusBlocked:
+			return "Resume"
+		}
+		return "Start"
+	case board.StatusNeedsReview:
+		return "Ready for review"
+	case board.StatusDone:
+		return "Accept"
+	case board.StatusBlocked:
+		return "Block"
+	case board.StatusCancelled:
+		return "Cancel"
+	}
+	return statusTitle(to)
+}
+
+func (s *server) renderDetail(w http.ResponseWriter, r *http.Request, id, message string) {
+	ctx := r.Context()
+	b, notes, err := s.b.Get(ctx, person, id)
 	if errors.Is(err, board.ErrNotFound) {
 		http.Error(w, "no such bounty", http.StatusNotFound)
 		return
@@ -168,10 +268,100 @@ func (s *server) detail(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.render(w, "detail", struct {
-		Bounty *board.Bounty
-		Notes  []board.Note
-	}{b, notes})
+	d := detailData{Bounty: b, Notes: notes, Error: message, CanAssign: b.Status == board.StatusOpen}
+	for _, to := range board.Moves(person, b) {
+		d.Moves = append(d.Moves, moveButton{to, moveLabel(b.Status, to)})
+	}
+	if d.CanAssign {
+		if tokens, err := s.b.ListTokens(ctx, person); err == nil {
+			for _, t := range tokens {
+				d.Agents = append(d.Agents, t.Agent)
+			}
+		}
+	}
+	s.render(w, "detail", d)
+}
+
+// act handles every button in the detail panel. The form says what to do:
+// to=<status> moves, to=assign assigns, and an empty to adds a note.
+func (s *server) act(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)
+	note := r.PostForm.Get("note")
+	ctx := r.Context()
+
+	var err error
+	switch to := r.PostForm.Get("to"); to {
+	case "":
+		_, err = s.b.AddNote(ctx, person, id, note)
+	case "assign":
+		_, err = s.b.Assign(ctx, person, id, strings.TrimSpace(r.PostForm.Get("agent")), version)
+	default:
+		_, err = s.b.Move(ctx, person, id, board.Status(to), note, version)
+	}
+	s.renderDetail(w, r, id, s.message(err))
+}
+
+// message turns a board error into text for the person. Unexpected
+// errors are logged and replaced by a plain message.
+func (s *server) message(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, board.ErrStaleVersion):
+		return "This bounty changed since you opened it. Here is the current version; try again if it still applies."
+	}
+	for _, e := range []error{board.ErrNotFound, board.ErrInvalid, board.ErrNotAllowed,
+		board.ErrAlreadyClaimed, board.ErrTooManyClaims, board.ErrDependencies} {
+		if errors.Is(err, e) {
+			return err.Error()
+		}
+	}
+	s.opts.Logf("ui: %v", err)
+	return "Something went wrong; the board logged the details."
+}
+
+type newFormData struct {
+	Project string
+	Form    url.Values
+	Error   string
+}
+
+func (s *server) newForm(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "newform", newFormData{Project: r.PathValue("key"), Form: url.Values{}})
+}
+
+// create posts a new bounty straight to open, as a person does.
+func (s *server) create(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	f := r.PostForm
+	b, err := s.b.Create(r.Context(), person, board.NewBounty{
+		Project:     r.PathValue("key"),
+		Title:       f.Get("title"),
+		Description: f.Get("description"),
+		Priority:    board.Priority(f.Get("priority")),
+		Labels:      splitList(f.Get("labels")),
+		Scope:       splitList(f.Get("scope")),
+		DependsOn:   splitList(f.Get("depends_on")),
+		Parent:      strings.TrimSpace(f.Get("parent")),
+	})
+	if err != nil {
+		s.render(w, "newform", newFormData{Project: r.PathValue("key"), Form: f, Error: s.message(err)})
+		return
+	}
+	s.renderDetail(w, r, b.ID, "")
+}
+
+// splitList reads "a, b c" as [a b c].
+func splitList(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' })
 }
 
 // events streams a "change" event after every board change. The page then
@@ -217,6 +407,7 @@ type column struct {
 }
 
 type pageData struct {
+	CSRF       string
 	Projects   []board.Project
 	Project    board.Project
 	Filter     filterData
@@ -245,7 +436,7 @@ func (s *server) load(w http.ResponseWriter, r *http.Request) (pageData, bool) {
 		s.fail(w, err)
 		return pageData{}, false
 	}
-	data := pageData{Projects: projects, Priorities: []string{"high", "normal", "low"}}
+	data := pageData{CSRF: s.csrf, Projects: projects, Priorities: []string{"high", "normal", "low"}}
 	for _, p := range projects {
 		if p.Key == key {
 			data.Project = p

@@ -6,6 +6,7 @@
     <span class="status">{{statusTitle .Bounty.Status}}</span>
     <button type="button" class="close" data-close-detail aria-label="Close">×</button>
   </header>
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   <h2>{{.Bounty.Title}}</h2>
   {{if .Bounty.Description}}<p class="description">{{.Bounty.Description}}</p>{{end}}
   <dl>
@@ -18,6 +19,23 @@
     {{if .Bounty.Labels}}<dt>Labels</dt><dd>{{range $i, $l := .Bounty.Labels}}{{if $i}}, {{end}}{{$l}}{{end}}</dd>{{end}}
     {{if .Bounty.ChildrenTotal}}<dt>Sub-bounties</dt><dd>{{.Bounty.ChildrenDone}}/{{.Bounty.ChildrenTotal}} done</dd>{{end}}
   </dl>
+  {{if .CanAssign}}
+  <form class="assign" hx-post="/b/{{.Bounty.ID}}/act" hx-target="#detail">
+    <input type="hidden" name="to" value="assign">
+    <input type="hidden" name="version" value="{{.Bounty.Version}}">
+    <label>Assign to <input name="agent" list="agents-{{.Bounty.ID}}" required autocomplete="off"></label>
+    <datalist id="agents-{{.Bounty.ID}}">{{range .Agents}}<option value="{{.}}">{{end}}</datalist>
+    <button type="submit">Assign</button>
+  </form>
+  {{end}}
+  <form class="act" hx-post="/b/{{.Bounty.ID}}/act" hx-target="#detail">
+    <input type="hidden" name="version" value="{{.Bounty.Version}}">
+    <textarea name="note" rows="2" placeholder="Note (needed to block)"></textarea>
+    <div class="buttons">
+      <button type="submit" name="to" value="">Add note</button>
+      {{range .Moves}}<button type="submit" name="to" value="{{.To}}"{{if eq .To "done"}} class="primary"{{end}}{{if eq .To "cancelled"}} class="danger"{{end}}>{{.Label}}</button>{{end}}
+    </div>
+  </form>
   <h3>Notes</h3>
   {{if .Notes}}
   <ol class="notes">

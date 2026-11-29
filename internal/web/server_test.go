@@ -203,16 +203,19 @@ func TestSecurityHeadersAndMethods(t *testing.T) {
 	if h.Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("nosniff missing")
 	}
-	// Part 1 is read-only: anything but GET is refused.
+	// Without the CSRF value, nothing but GET gets past the guard, whatever
+	// the path.
 	for _, m := range []string{"POST", "PUT", "DELETE"} {
-		req, _ := http.NewRequest(m, srv.URL+"/p/NB", nil)
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Errorf("%s: got %d, want 405", m, resp.StatusCode)
+		for _, p := range []string{"/p/NB", "/b/NB-1/act", "/p/NB/bounties"} {
+			req, _ := http.NewRequest(m, srv.URL+p, nil)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("%s %s: got %d, want 403", m, p, resp.StatusCode)
+			}
 		}
 	}
 }

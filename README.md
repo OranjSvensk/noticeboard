@@ -6,7 +6,7 @@ noticeboard is a local app for working with several AI tools on the same project
 
 It is named after the notice boards in the Witcher games: contracts get posted, someone takes one, and everyone can see which are still open.
 
-> **Status: pre-alpha, building 0.1.** The board core, the agent endpoint (MCP) and a live, read-only kanban view work and are tested; the UI's buttons are next. There is no release, and nothing here is meant to be installed yet. The plan is in [`docs/`](docs/).
+> **Status: pre-alpha, building 0.1.** The board core, the agent endpoint (MCP) and a live kanban UI with the person's actions work and are tested. There is no release, and nothing here is meant to be installed yet. The plan is in [`docs/`](docs/).
 
 ## The idea in short
 

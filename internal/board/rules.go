@@ -59,6 +59,19 @@ func allowed(a Actor, b *Bounty, to Status) error {
 	return fmt.Errorf("%w: %s may not move %s from %s to %s", ErrNotAllowed, a, b.ID, b.Status, to)
 }
 
+// Moves lists the statuses actor a may move bounty b to right now, in
+// column order. The UI shows a button for each. Claiming and assigning are
+// not included; they have their own calls.
+func Moves(a Actor, b *Bounty) []Status {
+	var out []Status
+	for _, to := range AllStatuses {
+		if allowed(a, b, to) == nil {
+			out = append(out, to)
+		}
+	}
+	return out
+}
+
 // visible reports whether actor a may see bounty b. A proposed bounty is
 // hidden from every agent except the one that proposed it.
 func visible(a Actor, b *Bounty) bool {

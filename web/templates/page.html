@@ -9,7 +9,7 @@
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
-<body>
+<body hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'>
 <header class="top">
   <h1><a href="/">noticeboard</a></h1>
   {{if .Projects}}
@@ -17,6 +17,7 @@
     {{range .Projects}}<a href="/p/{{.Key}}"{{if eq .Key $.Project.Key}} aria-current="page"{{end}}>{{.Key}}</a>{{end}}
   </nav>
   {{end}}
+  {{if .Project.Key}}<button type="button" class="primary" hx-get="/p/{{.Project.Key}}/new" hx-target="#detail">New bounty</button>{{end}}
   <span id="live" class="live" title="Live updates">live</span>
 </header>
 {{if .Project.Key}}

@@ -1,0 +1,27 @@
+{{define "newform"}}
+<div class="detail-inner">
+  <header>
+    <span class="id">{{.Project}}</span>
+    <span class="status">New bounty</span>
+    <button type="button" class="close" data-close-detail aria-label="Close">×</button>
+  </header>
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <form class="newform" hx-post="/p/{{.Project}}/bounties" hx-target="#detail">
+    <label>Title <input name="title" required maxlength="200" value="{{.Form.Get "title"}}"></label>
+    <label>What needs doing, and what done looks like
+      <textarea name="description" rows="5">{{.Form.Get "description"}}</textarea></label>
+    <label>Priority
+      <select name="priority">
+        {{$p := .Form.Get "priority"}}
+        <option value="normal"{{if or (eq $p "") (eq $p "normal")}} selected{{end}}>normal</option>
+        <option value="high"{{if eq $p "high"}} selected{{end}}>high</option>
+        <option value="low"{{if eq $p "low"}} selected{{end}}>low</option>
+      </select></label>
+    <label>Labels <input name="labels" placeholder="ui, docs" value="{{.Form.Get "labels"}}"></label>
+    <label>Scope <input name="scope" placeholder="internal/web/**" value="{{.Form.Get "scope"}}"></label>
+    <label>Waits on <input name="depends_on" placeholder="{{.Project}}-3" value="{{.Form.Get "depends_on"}}"></label>
+    <label>Part of <input name="parent" placeholder="{{.Project}}-1" value="{{.Form.Get "parent"}}"></label>
+    <button type="submit" class="primary">Post</button>
+  </form>
+</div>
+{{end}}

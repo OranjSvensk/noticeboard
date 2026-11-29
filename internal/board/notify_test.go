@@ -70,3 +70,24 @@ func TestPriorityFilterAndProjects(t *testing.T) {
 		t.Fatalf("projects = %+v", ps)
 	}
 }
+
+func TestMovesMatchesMove(t *testing.T) {
+	// Every move Moves offers must succeed, for a person and for the holder.
+	for _, from := range board.AllStatuses {
+		for _, a := range []board.Actor{person, wren} {
+			b, _, _ := newBoard(t, -1)
+			id := reach(t, b, from)
+			bt, _, err := b.Get(ctx, a, id)
+			if err != nil {
+				continue // not visible to this actor
+			}
+			for _, to := range board.Moves(a, bt) {
+				b2, _, _ := newBoard(t, -1)
+				id2 := reach(t, b2, from)
+				if _, err := b2.Move(ctx, a, id2, to, "because", 0); err != nil {
+					t.Errorf("%s from %s: Moves offers %s but Move says %v", a, from, to, err)
+				}
+			}
+		}
+	}
+}
