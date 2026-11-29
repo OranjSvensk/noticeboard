@@ -35,6 +35,7 @@ const usage = `noticeboard: a bounty board for AI agents
 Usage:
   noticeboard serve [--db PATH] [--addr 127.0.0.1:8765] [--ui-addr 127.0.0.1:8766]
   noticeboard project add KEY [NAME] [--folder PATH] [--lease-minutes N] [--max-active N] [--refuse-overlap] [--db PATH]
+  noticeboard project set KEY [--name N] [--lease-minutes N] [--max-active N] [--refuse-overlap=true|false] [--folder PATH] [--db PATH]
   noticeboard project folder KEY [PATH] [--db PATH]
   noticeboard export KEY [--out FILE] [--db PATH]
   noticeboard token add AGENT [--db PATH]
@@ -283,8 +284,11 @@ func project(args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "folder" {
 		return projectFolder(args[1:], out)
 	}
+	if len(args) > 0 && args[0] == "set" {
+		return projectSet(args[1:], out)
+	}
 	if len(args) == 0 || args[0] != "add" {
-		return errors.New("usage: noticeboard project add KEY [NAME] [flags] | noticeboard project folder KEY [PATH]")
+		return errors.New("usage: noticeboard project add KEY [NAME] [flags] | project set KEY [flags] | project folder KEY [PATH]")
 	}
 	fs := flag.NewFlagSet("project add", flag.ContinueOnError)
 	db := fs.String("db", defaultDBPath(), "board database file")
@@ -317,7 +321,13 @@ func project(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Added project %s (%s): leases %d minutes, ", p.Key, p.Name, p.LeaseMinutes)
+	describeProject(out, "Added project", p)
+	return nil
+}
+
+// describeProject prints one project's settings in a sentence.
+func describeProject(out io.Writer, what string, p board.Project) {
+	fmt.Fprintf(out, "%s %s (%s): leases %d minutes, ", what, p.Key, p.Name, p.LeaseMinutes)
 	if p.MaxActive < 0 {
 		fmt.Fprint(out, "no claim limit, ")
 	} else {
@@ -331,6 +341,63 @@ func project(args []string, out io.Writer) error {
 	if p.Folder != "" {
 		fmt.Fprintf(out, "noticeboard serve keeps %s up to date.\n", filepath.Join(p.Folder, snapshot.FileName))
 	}
+}
+
+// projectSet changes a project's settings. Only the flags given change.
+func projectSet(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("project set", flag.ContinueOnError)
+	db := fs.String("db", defaultDBPath(), "board database file")
+	name := fs.String("name", "", "the project's display name (empty: its key)")
+	lease := fs.Int("lease-minutes", 0, "how long a claim lasts without a note (0: the default, 30)")
+	maxActive := fs.Int("max-active", 0, "claims one agent may hold at once (0: the default, 1; -1: no limit)")
+	refuse := fs.Bool("refuse-overlap", false, "refuse claims whose scope overlaps active work (--refuse-overlap=false: warn)")
+	folder := fs.String("folder", "", "folder for the project's BOARD.md snapshot (--folder= stops it)")
+	pos, err := flags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: noticeboard project set KEY [--name N] [--lease-minutes N] [--max-active N] [--refuse-overlap=true|false] [--folder PATH]")
+	}
+	// fs.Visit walks only the flags that were given, so a flag left out
+	// stays nil and the setting stays as it is.
+	var s board.ProjectSettings
+	var visitErr error
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "name":
+			s.Name = name
+		case "lease-minutes":
+			s.LeaseMinutes = lease
+		case "max-active":
+			s.MaxActive = maxActive
+		case "refuse-overlap":
+			s.RefuseOverlap = refuse
+		case "folder":
+			dir, err := folderArg(*folder)
+			if err != nil {
+				visitErr = err
+			}
+			s.Folder = &dir
+		}
+	})
+	if visitErr != nil {
+		return visitErr
+	}
+	if s == (board.ProjectSettings{}) {
+		return errors.New("nothing to change; give at least one of --name, --lease-minutes, --max-active, --refuse-overlap, --folder")
+	}
+	ctx := context.Background()
+	b, err := openBoard(ctx, *db)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	p, err := b.SetProjectSettings(ctx, board.PersonActor(), pos[0], s)
+	if err != nil {
+		return err
+	}
+	describeProject(out, "Project", p)
 	return nil
 }
 

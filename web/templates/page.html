@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-<title>{{if .Project.Key}}{{.Project.Key}} · {{end}}noticeboard</title>
+<title>{{if .Project.Key}}{{.Project.Key}} · {{else if eq .View "tokens"}}Tokens · {{end}}noticeboard</title>
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
@@ -12,15 +12,18 @@
 <body hx-headers='{"X-CSRF-Token": "{{.CSRF}}"}'>
 <header class="top">
   <h1><a href="/">noticeboard</a></h1>
-  {{if .Projects}}
   <nav class="projects" aria-label="Projects">
+    <a href="/"{{if eq .View "overview"}} aria-current="page"{{end}}>All projects</a>
     {{range .Projects}}<a href="/p/{{.Key}}"{{if eq .Key $.Project.Key}} aria-current="page"{{end}}>{{.Key}}</a>{{end}}
+    <a href="/tokens"{{if eq .View "tokens"}} aria-current="page"{{end}}>Tokens</a>
   </nav>
+  {{if .Project.Key}}
+  <button type="button" hx-get="/p/{{.Project.Key}}/settings" hx-target="#detail">Settings</button>
+  <button type="button" class="primary" hx-get="/p/{{.Project.Key}}/new" hx-target="#detail">New bounty</button>
   {{end}}
-  {{if .Project.Key}}<button type="button" class="primary" hx-get="/p/{{.Project.Key}}/new" hx-target="#detail">New bounty</button>{{end}}
   <span id="live" class="live" title="Live updates">live</span>
 </header>
-{{if .Project.Key}}
+{{if eq .View "board"}}
 <main>
   <form id="filters" class="filters"
         hx-get="/p/{{.Project.Key}}/board" hx-target="#board" hx-trigger="change" hx-push-url="false">
@@ -37,15 +40,22 @@
       </select>
     </label>
   </form>
-  <div id="board" hx-get="/p/{{.Project.Key}}/board" hx-trigger="refresh, every 60s" hx-include="#filters">
+  <div id="board" data-live hx-get="/p/{{.Project.Key}}/board" hx-trigger="refresh, every 60s" hx-include="#filters">
     {{template "board" .}}
   </div>
 </main>
 <aside id="detail" class="detail" aria-live="polite"></aside>
+{{else if eq .View "tokens"}}
+<main class="setup">
+  {{template "tokens" .TokenView}}
+</main>
 {{else}}
-<main class="empty">
-  <p>No projects yet. Add one from a terminal:</p>
-  <pre>noticeboard project add NB "My project"</pre>
+<main class="setup">
+  <h2>Projects</h2>
+  <div id="overview" data-live hx-get="/overview" hx-trigger="refresh, every 60s">
+    {{template "overview" .}}
+  </div>
+  {{template "addproject" .Add}}
 </main>
 {{end}}
 </body>

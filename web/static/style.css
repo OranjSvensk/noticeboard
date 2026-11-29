@@ -113,3 +113,25 @@ input, select, textarea {
 .overlap { color: #e8a317; margin-left: auto; font-size: 12px; }
 .kids + .overlap { margin-left: 0; }
 .overlap-text a { color: #e8a317; }
+/* Setup pages: projects overview, project settings, tokens. */
+.setup { max-width: 960px; }
+.setup h2 { font-size: 16px; margin: 16px 0 8px; }
+.table-wrap { overflow-x: auto; }
+.overview, .token-list { border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.overview th, .overview td, .token-list th, .token-list td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.overview td { text-align: right; font-variant-numeric: tabular-nums; }
+.overview thead th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.overview td.zero { color: var(--line); }
+.setup-form { display: grid; gap: 10px; margin-top: 12px; max-width: 480px; }
+.setup-form label { display: grid; gap: 2px; color: var(--muted); }
+.setup-form input:not([type=checkbox]) { width: 100%; }
+.setup-form small { font-size: 12px; }
+.setup-form label.check { display: flex; gap: 6px; align-items: baseline; color: var(--ink); }
+.setup-form button { justify-self: start; }
+.saved { background: color-mix(in srgb, #2e7d32 15%, var(--panel)); border-radius: 6px; padding: 6px 8px; }
+.new-token { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; margin: 12px 0; background: var(--panel); }
+.new-token code#new-token { display: block; margin: 6px 0; padding: 6px 8px; background: var(--bg); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.token-list form { margin: 0; }
+.issue { display: flex; gap: 8px; align-items: end; margin: 12px 0; }
+.issue label { display: grid; gap: 2px; color: var(--muted); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

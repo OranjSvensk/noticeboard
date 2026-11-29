@@ -22,18 +22,8 @@ func (b *Board) CreateProject(ctx context.Context, a Actor, p Project) (Project,
 	if !projectKey.MatchString(p.Key) {
 		return Project{}, fmt.Errorf("%w: project key %q must be 1 to 8 capital letters or digits, starting with a letter", ErrInvalid, p.Key)
 	}
-	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" {
-		p.Name = p.Key
-	}
-	if p.LeaseMinutes == 0 {
-		p.LeaseMinutes = defaultLeaseMinutes
-	}
-	if p.LeaseMinutes < 0 {
-		return Project{}, fmt.Errorf("%w: lease minutes must be positive", ErrInvalid)
-	}
-	if p.MaxActive == 0 {
-		p.MaxActive = defaultMaxActive
+	if err := p.normalize(); err != nil {
+		return Project{}, err
 	}
 	err := b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
 		_, err := tx.ExecContext(ctx,
@@ -69,25 +59,102 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 	return out, rows.Err()
 }
 
+// maxLeaseMinutes caps a project's lease at a week. A longer lease would
+// let a crashed agent hold work for longer than anyone would wait.
+const maxLeaseMinutes = 7 * 24 * 60
+
+// normalize fills defaults and checks a project's settings. CreateProject
+// and SetProjectSettings share it, so a setting allowed at creation is
+// allowed later too, and the other way round.
+func (p *Project) normalize() error {
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" {
+		p.Name = p.Key
+	}
+	if len(p.Name) > 100 {
+		return fmt.Errorf("%w: project name is longer than 100 characters", ErrInvalid)
+	}
+	if p.LeaseMinutes == 0 {
+		p.LeaseMinutes = defaultLeaseMinutes
+	}
+	if p.LeaseMinutes < 0 || p.LeaseMinutes > maxLeaseMinutes {
+		return fmt.Errorf("%w: lease minutes must be from 1 to %d (a week)", ErrInvalid, maxLeaseMinutes)
+	}
+	if p.MaxActive == 0 {
+		p.MaxActive = defaultMaxActive
+	}
+	if p.MaxActive < 0 {
+		p.MaxActive = -1 // any negative number means no limit; store one value
+	}
+	if p.Folder != "" && !filepath.IsAbs(p.Folder) {
+		return fmt.Errorf("%w: folder %q must be an absolute path", ErrInvalid, p.Folder)
+	}
+	return nil
+}
+
+// ProjectSettings is a change to a project. A nil field stays as it is,
+// so a caller can change one setting without knowing the others. The
+// values mean what they mean in Project: zero lease minutes or claim limit
+// is the default, a negative claim limit is no limit, an empty folder stops
+// the BOARD.md snapshot.
+type ProjectSettings struct {
+	Name          *string
+	LeaseMinutes  *int
+	MaxActive     *int
+	RefuseOverlap *bool
+	Folder        *string
+}
+
+// SetProjectSettings changes a project's settings in one step and returns
+// the project as it is now. Only a person may do this. The key can't
+// change: it is part of every bounty id.
+//
+// A new lease length applies to the next claim or note. Claims already
+// running keep the expiry they were given.
+func (b *Board) SetProjectSettings(ctx context.Context, a Actor, key string, s ProjectSettings) (Project, error) {
+	if a.Kind != Person {
+		return Project{}, fmt.Errorf("%w: only a person changes a project's settings", ErrNotAllowed)
+	}
+	var p Project
+	err := b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
+		var err error
+		if p, err = loadProject(ctx, tx, key); err != nil {
+			return err
+		}
+		if s.Name != nil {
+			p.Name = *s.Name
+		}
+		if s.LeaseMinutes != nil {
+			p.LeaseMinutes = *s.LeaseMinutes
+		}
+		if s.MaxActive != nil {
+			p.MaxActive = *s.MaxActive
+		}
+		if s.RefuseOverlap != nil {
+			p.RefuseOverlap = *s.RefuseOverlap
+		}
+		if s.Folder != nil {
+			p.Folder = *s.Folder
+		}
+		if err := p.normalize(); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx,
+			`UPDATE projects SET name = ?, lease_minutes = ?, max_active = ?, refuse_overlap = ?, folder = ? WHERE key = ?`,
+			p.Name, p.LeaseMinutes, p.MaxActive, p.RefuseOverlap, p.Folder, key)
+		return err
+	})
+	if err != nil {
+		return Project{}, err
+	}
+	return p, nil
+}
+
 // SetProjectFolder sets or clears (with "") where a project's BOARD.md
 // goes. Only a person may do this. The folder must be an absolute path.
 func (b *Board) SetProjectFolder(ctx context.Context, a Actor, key, folder string) error {
-	if a.Kind != Person {
-		return fmt.Errorf("%w: only a person sets a project's folder", ErrNotAllowed)
-	}
-	if folder != "" && !filepath.IsAbs(folder) {
-		return fmt.Errorf("%w: folder %q must be an absolute path", ErrInvalid, folder)
-	}
-	return b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
-		res, err := tx.ExecContext(ctx, `UPDATE projects SET folder = ? WHERE key = ?`, folder, key)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return fmt.Errorf("%w: project %s", ErrNotFound, key)
-		}
-		return nil
-	})
+	_, err := b.SetProjectSettings(ctx, a, key, ProjectSettings{Folder: &folder})
+	return err
 }
 
 func loadProject(ctx context.Context, q querier, key string) (Project, error) {

@@ -41,7 +41,7 @@ Both can be changed. The example configs in [`examples/`](../examples/) use the 
 
 ## Person-side commands
 
-Until the UI exists, a person sets up the board from the terminal: `noticeboard project add`, `noticeboard token add|list|revoke`. These commands open the board database directly and never go through the agent port, so the rule that agent tokens can't reach person-only actions still holds. They stay useful for scripting after the UI arrives.
+A person sets up the board in the UI (**All projects** to add one, **Settings** on a board, **Tokens**) or from the terminal: `noticeboard project add|set|folder`, `noticeboard token add|list|revoke`. Both do the same things. The terminal commands open the board database directly and never go through the agent port, so the rule that agent tokens can't reach person-only actions still holds, and they stay useful for scripting.
 
 ## Live updates
 

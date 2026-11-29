@@ -97,6 +97,14 @@ func NewHandler(b *board.Board, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /p/{key}/new", s.newForm)
 	mux.HandleFunc("POST /p/{key}/bounties", s.create)
 	mux.HandleFunc("POST /b/{id}/act", s.act)
+	// Setup pages (manage.go).
+	mux.HandleFunc("GET /overview", s.overviewFragment)
+	mux.HandleFunc("POST /projects", s.addProject)
+	mux.HandleFunc("GET /p/{key}/settings", s.settings)
+	mux.HandleFunc("POST /p/{key}/settings", s.saveSettings)
+	mux.HandleFunc("GET /tokens", s.tokensPage)
+	mux.HandleFunc("POST /tokens", s.issueToken)
+	mux.HandleFunc("POST /tokens/revoke", s.revokeToken)
 	return loopbackOnly(secure(s.guardChanges(mux))), nil
 }
 
@@ -177,19 +185,6 @@ func secure(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-func (s *server) home(w http.ResponseWriter, r *http.Request) {
-	projects, err := s.b.ListProjects(r.Context(), person)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if len(projects) > 0 {
-		http.Redirect(w, r, "/p/"+projects[0].Key, http.StatusSeeOther)
-		return
-	}
-	s.render(w, "page", pageData{CSRF: s.csrf})
 }
 
 func (s *server) page(w http.ResponseWriter, r *http.Request) {
@@ -407,7 +402,14 @@ type column struct {
 }
 
 type pageData struct {
-	CSRF       string
+	CSRF string
+	// View picks the page's main part: "board" (one project), "overview"
+	// (all projects) or "tokens".
+	View string
+	// Rows and Add fill the overview; TokenView fills the tokens page.
+	Rows       []projectRow
+	Add        addProjectData
+	TokenView  tokensData
 	Projects   []board.Project
 	Project    board.Project
 	Filter     filterData
@@ -436,7 +438,7 @@ func (s *server) load(w http.ResponseWriter, r *http.Request) (pageData, bool) {
 		s.fail(w, err)
 		return pageData{}, false
 	}
-	data := pageData{CSRF: s.csrf, Projects: projects, Priorities: []string{"high", "normal", "low"}}
+	data := pageData{CSRF: s.csrf, View: "board", Projects: projects, Priorities: []string{"high", "normal", "low"}}
 	for _, p := range projects {
 		if p.Key == key {
 			data.Project = p

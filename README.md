@@ -30,7 +30,7 @@ go install github.com/OranjSvensk/noticeboard/cmd/noticeboard@latest
    noticeboard project add NB "My project" --folder C:\Users\Example\my-project
    ```
 
-2. Give each agent its own token. It is shown once.
+2. Give each agent its own token. It is shown once. (The UI can do steps 1 and 2 too: **All projects** and **Tokens**.)
 
    ```powershell
    noticeboard token add claude

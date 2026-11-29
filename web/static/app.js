@@ -11,8 +11,11 @@
     var es = new EventSource("/events");
     es.addEventListener("open", function () { if (live) live.classList.add("on"); });
     es.addEventListener("change", function () {
-      var board = document.getElementById("board");
-      if (board) htmx.trigger(board, "refresh");
+      // The board and the projects overview both carry data-live. The
+      // tokens page doesn't: a refresh would wipe a just-issued token.
+      document.querySelectorAll("[data-live]").forEach(function (el) {
+        htmx.trigger(el, "refresh");
+      });
       var open = document.querySelector("#detail .detail-inner");
       if (open) htmx.trigger(open, "refresh");
     });
@@ -39,10 +42,22 @@
   setInterval(tick, 30000);
   document.addEventListener("htmx:afterSwap", tick);
 
-  // Closing the detail panel.
+  // Closing the detail panel, and Copy buttons (data-copy="#id" copies
+  // that element's text, for a just-issued token).
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-close-detail]")) {
       document.getElementById("detail").innerHTML = "";
+    }
+    var copy = e.target.closest("[data-copy]");
+    if (copy) {
+      var src = document.querySelector(copy.getAttribute("data-copy"));
+      if (src && navigator.clipboard) {
+        navigator.clipboard.writeText(src.textContent).then(function () {
+          copy.textContent = "Copied";
+        }, function () {
+          copy.textContent = "Copy failed; select the text instead";
+        });
+      }
     }
   });
   document.addEventListener("keydown", function (e) {

@@ -1,0 +1,107 @@
+{{define "overview"}}
+{{if .Rows}}
+<div class="table-wrap">
+<table class="overview">
+  <thead>
+    <tr><th scope="col">Project</th>{{range (index .Rows 0).Counts}}<th scope="col">{{.Title}}</th>{{end}}<th scope="col">All</th></tr>
+  </thead>
+  <tbody>
+    {{range .Rows}}
+    <tr>
+      <th scope="row"><a href="/p/{{.Project.Key}}">{{.Project.Key}}</a> <span class="muted">{{.Project.Name}}</span></th>
+      {{range .Counts}}<td{{if not .N}} class="zero"{{end}}>{{.N}}</td>{{end}}
+      <td>{{.Total}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<p class="muted">No projects yet. Add the first one below, or from a terminal: <code>noticeboard project add NB "My project"</code></p>
+{{end}}
+{{end}}
+
+{{define "addproject"}}
+<form id="addproject" class="setup-form" hx-post="/projects" hx-target="#addproject" hx-swap="outerHTML">
+  <h2>Add project</h2>
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  <label>Key <input name="key" required maxlength="8" pattern="[A-Za-z][A-Za-z0-9]{0,7}" placeholder="NB" value="{{index .Form "key"}}" autocomplete="off">
+    <small>1 to 8 letters or digits; bounty ids start with it, as in NB-12. It can't change later.</small></label>
+  <label>Name <input name="name" maxlength="100" placeholder="My project" value="{{index .Form "name"}}"></label>
+  <label>Folder for BOARD.md <input name="folder" placeholder="C:\Users\Example\my-project" value="{{index .Form "folder"}}">
+    <small>Optional. Usually the project's repo. Leave empty for no snapshot file.</small></label>
+  <label>Lease minutes <input name="lease_minutes" type="number" min="1" max="10080" placeholder="30" value="{{index .Form "lease_minutes"}}">
+    <small>How long a claim lasts without a progress note. Empty: 30.</small></label>
+  <label>Claims per agent <input name="max_active" type="number" min="-1" placeholder="1" value="{{index .Form "max_active"}}">
+    <small>How many bounties one agent may hold at once. Empty: 1. -1: no limit.</small></label>
+  <label class="check"><input type="checkbox" name="refuse_overlap"{{if index .Form "refuse_overlap"}} checked{{end}}>
+    Refuse claims whose scope overlaps active work (otherwise: warn)</label>
+  <button type="submit" class="primary">Add project</button>
+</form>
+{{end}}
+
+{{define "settings"}}
+<div class="detail-inner">
+  <header>
+    <span class="id">{{.Project.Key}}</span>
+    <span class="status">Settings</span>
+    <button type="button" class="close" data-close-detail aria-label="Close">×</button>
+  </header>
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Saved}}<p class="saved" role="status">Saved. New leases use the new length; claims already running keep theirs.</p>{{end}}
+  <form class="setup-form" hx-post="/p/{{.Project.Key}}/settings" hx-target="#detail">
+    <label>Name <input name="name" maxlength="100" value="{{.Project.Name}}"></label>
+    <label>Folder for BOARD.md <input name="folder" placeholder="C:\Users\Example\my-project" value="{{.Project.Folder}}">
+      <small>Empty: stop writing BOARD.md. An existing file is left as it is.</small></label>
+    <label>Lease minutes <input name="lease_minutes" type="number" min="1" max="10080" value="{{.Project.LeaseMinutes}}">
+      <small>How long a claim lasts without a progress note.</small></label>
+    <label>Claims per agent <input name="max_active" type="number" min="-1" value="{{.Project.MaxActive}}">
+      <small>-1: no limit.</small></label>
+    <label class="check"><input type="checkbox" name="refuse_overlap"{{if .Project.RefuseOverlap}} checked{{end}}>
+      Refuse claims whose scope overlaps active work (otherwise: warn)</label>
+    <button type="submit" class="primary">Save</button>
+  </form>
+</div>
+{{end}}
+
+{{define "tokens"}}
+<section id="tokens" class="tokens">
+  <h2>Agent tokens</h2>
+  <p class="muted">Each agent signs in to the board with its own token. Only a fingerprint of the token is kept, so it can be shown once, right after you issue it.</p>
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+  {{if .NewToken}}
+  <div class="new-token" role="status">
+    <p>Token for <strong>{{.NewAgent}}</strong>. Copy it now; it won't be shown again.</p>
+    <code id="new-token">{{.NewToken}}</code>
+    <button type="button" data-copy="#new-token">Copy</button>
+    <p class="muted">Put it in the agent's environment as <code>NOTICEBOARD_TOKEN</code>; the files in <code>examples/</code> show how for each CLI.</p>
+  </div>
+  {{end}}
+  {{if .Revoked}}<p class="saved" role="status">Revoked the token for {{.Revoked}}. It stops working on its next request.</p>{{end}}
+  {{if .Tokens}}
+  <table class="token-list">
+    <thead><tr><th scope="col">Agent</th><th scope="col">Issued</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {{range .Tokens}}
+      <tr>
+        <td>{{.Agent}}</td>
+        <td><time datetime="{{rfc3339 .CreatedAt}}">{{clock .CreatedAt}}</time></td>
+        <td>
+          <form hx-post="/tokens/revoke" hx-target="#tokens" hx-swap="outerHTML"
+                hx-confirm="Revoke the token for {{.Agent}}? The agent loses access to the board at once.">
+            <input type="hidden" name="agent" value="{{.Agent}}">
+            <button type="submit" class="danger">Revoke</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No tokens yet.</p>{{end}}
+  <form class="issue" hx-post="/tokens" hx-target="#tokens" hx-swap="outerHTML">
+    <label>Agent name <input name="agent" required maxlength="64" placeholder="claude" autocomplete="off"></label>
+    <button type="submit" class="primary">Issue token</button>
+  </form>
+  <p class="muted">To replace a token, revoke it first, then issue a new one.</p>
+</section>
+{{end}}

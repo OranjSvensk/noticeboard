@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -90,12 +91,37 @@ func TestEmptyBoardExplainsSetup(t *testing.T) {
 	}
 }
 
-func TestHomeRedirectsToFirstProject(t *testing.T) {
+func TestHomeListsProjects(t *testing.T) {
 	b, srv := newUI(t)
 	seed(t, b)
-	code, h, _ := get(t, srv.URL+"/")
-	if code != http.StatusSeeOther || h.Get("Location") != "/p/NB" {
-		t.Fatalf("got %d to %q", code, h.Get("Location"))
+	if _, err := b.CreateProject(ctx, person, board.Project{Key: "EZ", Name: "Second <b>board</b>"}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, body := get(t, srv.URL+"/")
+	if code != http.StatusOK {
+		t.Fatalf("got %d", code)
+	}
+	for _, want := range []string{
+		`<a href="/p/NB">NB</a>`, `<a href="/p/EZ">EZ</a>`,
+		"Second &lt;b&gt;board&lt;/b&gt;", // names are escaped
+		`id="addproject"`, `href="/tokens"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("home page lacks %q", want)
+		}
+	}
+	// The live fragment has NB's counts: one proposed, one open, one
+	// claimed, three in all.
+	_, _, frag := get(t, srv.URL+"/overview")
+	row := frag[strings.Index(frag, `href="/p/NB"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	cells := regexp.MustCompile(`<td[^>]*>(\d+)</td>`).FindAllStringSubmatch(row, -1)
+	var got []string
+	for _, c := range cells {
+		got = append(got, c[1])
+	}
+	if want := "1 1 1 0 0 0 0 0 3"; strings.Join(got, " ") != want {
+		t.Fatalf("NB counts = %v, want %s", got, want)
 	}
 }
 

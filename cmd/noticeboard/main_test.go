@@ -59,6 +59,26 @@ func TestProjectAndTokenCommands(t *testing.T) {
 		t.Fatal("lowercase key accepted")
 	}
 
+	// project set changes only the flags given.
+	out, err = runOut(t, "project", "set", "NB", "--max-active", "-1", "--refuse-overlap", "--db", db)
+	if err != nil || !strings.Contains(out, "leases 45 minutes, no claim limit, overlapping scopes refused") {
+		t.Fatalf("project set: %q, %v", out, err)
+	}
+	out, err = runOut(t, "project", "set", "NB", "--refuse-overlap=false", "--lease-minutes", "0", "--db", db)
+	if err != nil || !strings.Contains(out, "leases 30 minutes, no claim limit, overlapping scopes warned about") {
+		t.Fatalf("project set back: %q, %v", out, err)
+	}
+	for _, bad := range [][]string{
+		{"project", "set", "NB"},                                 // nothing to change
+		{"project", "set", "ZZ", "--lease-minutes", "5"},         // no such project
+		{"project", "set", "NB", "--lease-minutes", "-3"},        // out of range
+		{"project", "set", "NB", "--folder", "no-such-folder-x"}, // folder must exist
+	} {
+		if _, err := runOut(t, append(bad, "--db", db)...); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+
 	out, err = runOut(t, "token", "add", "wren", "--db", db)
 	if err != nil || !strings.Contains(out, "nb_") || !strings.Contains(out, "shown once") {
 		t.Fatalf("token add: %q, %v", out, err)
