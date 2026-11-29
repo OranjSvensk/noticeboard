@@ -1,0 +1,365 @@
+package board
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var projectKey = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,7}$`)
+
+// CreateProject adds a board. Only a person may do this.
+func (b *Board) CreateProject(ctx context.Context, a Actor, p Project) (Project, error) {
+	if a.Kind != Person {
+		return Project{}, fmt.Errorf("%w: only a person creates projects", ErrNotAllowed)
+	}
+	if !projectKey.MatchString(p.Key) {
+		return Project{}, fmt.Errorf("%w: project key %q must be 1 to 8 capital letters or digits, starting with a letter", ErrInvalid, p.Key)
+	}
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" {
+		p.Name = p.Key
+	}
+	if p.LeaseMinutes == 0 {
+		p.LeaseMinutes = defaultLeaseMinutes
+	}
+	if p.LeaseMinutes < 0 {
+		return Project{}, fmt.Errorf("%w: lease minutes must be positive", ErrInvalid)
+	}
+	if p.MaxActive == 0 {
+		p.MaxActive = defaultMaxActive
+	}
+	err := b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO projects (key, name, lease_minutes, max_active) VALUES (?, ?, ?, ?)`,
+			p.Key, p.Name, p.LeaseMinutes, p.MaxActive)
+		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+			return fmt.Errorf("%w: project %s already exists", ErrInvalid, p.Key)
+		}
+		return err
+	})
+	return p, err
+}
+
+func loadProject(ctx context.Context, q querier, key string) (Project, error) {
+	p := Project{Key: key}
+	err := q.QueryRowContext(ctx,
+		`SELECT name, lease_minutes, max_active FROM projects WHERE key = ?`, key).
+		Scan(&p.Name, &p.LeaseMinutes, &p.MaxActive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, fmt.Errorf("%w: project %s", ErrNotFound, key)
+	}
+	return p, err
+}
+
+// Create adds a bounty. A person's bounty starts open; an agent's starts
+// proposed and stays hidden from other agents until a person approves it.
+func (b *Board) Create(ctx context.Context, a Actor, nb NewBounty) (*Bounty, error) {
+	if err := a.check(); err != nil {
+		return nil, err
+	}
+	nb.Title = strings.TrimSpace(nb.Title)
+	switch {
+	case nb.Title == "":
+		return nil, fmt.Errorf("%w: title is empty", ErrInvalid)
+	case len(nb.Title) > maxTitle:
+		return nil, fmt.Errorf("%w: title is over %d bytes", ErrInvalid, maxTitle)
+	case len(nb.Description) > maxDescription:
+		return nil, fmt.Errorf("%w: description is over %d bytes", ErrInvalid, maxDescription)
+	}
+	if nb.Priority == "" {
+		nb.Priority = PriorityNormal
+	}
+	if nb.Priority != PriorityLow && nb.Priority != PriorityNormal && nb.Priority != PriorityHigh {
+		return nil, fmt.Errorf("%w: priority %q", ErrInvalid, nb.Priority)
+	}
+	scope, err := cleanList("scope", nb.Scope)
+	if err != nil {
+		return nil, err
+	}
+	labels, err := cleanList("labels", nb.Labels)
+	if err != nil {
+		return nil, err
+	}
+	deps, err := cleanList("depends_on", nb.DependsOn)
+	if err != nil {
+		return nil, err
+	}
+
+	status, createdBy := StatusOpen, personName
+	if a.Kind == Agent {
+		status, createdBy = StatusProposed, a.Name
+	}
+
+	var out *Bounty
+	err = b.write(ctx, func(tx *sql.Tx, now time.Time) error {
+		var n int64
+		err := tx.QueryRowContext(ctx,
+			`UPDATE projects SET next_number = next_number + 1 WHERE key = ? RETURNING next_number - 1`,
+			nb.Project).Scan(&n)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: project %s", ErrNotFound, nb.Project)
+		}
+		if err != nil {
+			return err
+		}
+		id := fmt.Sprintf("%s-%d", nb.Project, n)
+
+		// Dependencies and the parent must already exist, in the same
+		// project, and be visible to the caller. Because a bounty can only
+		// depend on older ones, dependencies can never form a loop.
+		related := deps
+		if nb.Parent != "" {
+			related = append(append([]string{}, deps...), nb.Parent)
+		}
+		for _, rid := range related {
+			r, err := loadBounty(ctx, tx, rid)
+			if err != nil || !visible(a, r) {
+				return fmt.Errorf("%w: %s does not exist", ErrInvalid, rid)
+			}
+			if r.Project != nb.Project {
+				return fmt.Errorf("%w: %s is in another project", ErrInvalid, rid)
+			}
+		}
+
+		var parent any
+		if nb.Parent != "" {
+			parent = nb.Parent
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO bounties (id, project, title, description, status, priority,
+			   scope, labels, parent, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, nb.Project, nb.Title, nb.Description, status, nb.Priority,
+			mustJSON(scope), mustJSON(labels), parent, createdBy, toMS(now), toMS(now))
+		if err != nil {
+			return err
+		}
+		for _, d := range deps {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO bounty_deps (bounty_id, depends_on) VALUES (?, ?)`, id, d); err != nil {
+				return err
+			}
+		}
+		out, err = loadFull(ctx, tx, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get returns one bounty and its notes, oldest first.
+func (b *Board) Get(ctx context.Context, a Actor, id string) (*Bounty, []Note, error) {
+	if err := a.check(); err != nil {
+		return nil, nil, err
+	}
+	bt, err := loadFull(ctx, b.r, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !visible(a, bt) {
+		return nil, nil, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	rows, err := b.r.QueryContext(ctx,
+		`SELECT author, at, text FROM notes WHERE bounty_id = ? ORDER BY id`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var notes []Note
+	for rows.Next() {
+		var n Note
+		var at int64
+		if err := rows.Scan(&n.Author, &at, &n.Text); err != nil {
+			return nil, nil, err
+		}
+		n.At = fromMS(at)
+		notes = append(notes, n)
+	}
+	return bt, notes, rows.Err()
+}
+
+// List returns the bounties that match f and that a may see, high
+// priority first, then oldest first.
+func (b *Board) List(ctx context.Context, a Actor, f Filter) ([]*Bounty, error) {
+	if err := a.check(); err != nil {
+		return nil, err
+	}
+	var where []string
+	var args []any
+	if f.Project != "" {
+		where, args = append(where, "project = ?"), append(args, f.Project)
+	}
+	if len(f.Statuses) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(f.Statuses)), ",")
+		where = append(where, "status IN ("+marks+")")
+		for _, s := range f.Statuses {
+			args = append(args, s)
+		}
+	}
+	if f.Label != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM json_each(labels) WHERE value = ?)")
+		args = append(args, f.Label)
+	}
+	if f.ClaimedBy != "" {
+		where, args = append(where, "claimed_by = ?"), append(args, f.ClaimedBy)
+	}
+	if f.Parent != "" {
+		where, args = append(where, "parent = ?"), append(args, f.Parent)
+	}
+	if f.Claimable {
+		where = append(where, `status = 'open' AND NOT EXISTS (
+			SELECT 1 FROM bounty_deps d JOIN bounties x ON x.id = d.depends_on
+			WHERE d.bounty_id = bounties.id AND x.status <> 'done')`)
+	}
+	if a.Kind == Agent {
+		where = append(where, "(status <> 'proposed' OR created_by = ?)")
+		args = append(args, a.Name)
+	}
+	q := `SELECT ` + bountyCols + ` FROM bounties`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	q += ` ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, created_at, id`
+
+	rows, err := b.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	var list []*Bounty
+	for rows.Next() {
+		bt, err := scanBounty(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, bt)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, bt := range list {
+		if err := fillExtras(ctx, b.r, bt); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
+}
+
+const bountyCols = `id, project, title, description, status, priority, scope, labels,
+	COALESCE(parent, ''), COALESCE(claimed_by, ''), lease_expires, created_by,
+	created_at, updated_at, version`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanBounty(s scanner) (*Bounty, error) {
+	var bt Bounty
+	var scope, labels string
+	var lease sql.NullInt64
+	var created, updated int64
+	err := s.Scan(&bt.ID, &bt.Project, &bt.Title, &bt.Description, &bt.Status,
+		&bt.Priority, &scope, &labels, &bt.Parent, &bt.ClaimedBy, &lease,
+		&bt.CreatedBy, &created, &updated, &bt.Version)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(scope), &bt.Scope); err != nil {
+		return nil, fmt.Errorf("scope of %s: %w", bt.ID, err)
+	}
+	if err := json.Unmarshal([]byte(labels), &bt.Labels); err != nil {
+		return nil, fmt.Errorf("labels of %s: %w", bt.ID, err)
+	}
+	if lease.Valid {
+		bt.LeaseExpires = fromMS(lease.Int64)
+	}
+	bt.CreatedAt, bt.UpdatedAt = fromMS(created), fromMS(updated)
+	return &bt, nil
+}
+
+// loadBounty reads the bounty row only.
+func loadBounty(ctx context.Context, q querier, id string) (*Bounty, error) {
+	bt, err := scanBounty(q.QueryRowContext(ctx,
+		`SELECT `+bountyCols+` FROM bounties WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	return bt, err
+}
+
+// loadFull reads the row plus dependencies and child counts.
+func loadFull(ctx context.Context, q querier, id string) (*Bounty, error) {
+	bt, err := loadBounty(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	return bt, fillExtras(ctx, q, bt)
+}
+
+func fillExtras(ctx context.Context, q querier, bt *Bounty) error {
+	rows, err := q.QueryContext(ctx,
+		`SELECT depends_on FROM bounty_deps WHERE bounty_id = ? ORDER BY depends_on`, bt.ID)
+	if err != nil {
+		return err
+	}
+	bt.DependsOn = []string{}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			return err
+		}
+		bt.DependsOn = append(bt.DependsOn, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return q.QueryRowContext(ctx,
+		`SELECT count(*), COALESCE(SUM(status = 'done'), 0) FROM bounties WHERE parent = ?`, bt.ID).
+		Scan(&bt.ChildrenTotal, &bt.ChildrenDone)
+}
+
+// cleanList trims entries, drops empty ones and duplicates, and caps the
+// count.
+func cleanList(field string, in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		if len(s) > maxTitle {
+			return nil, fmt.Errorf("%w: an entry in %s is over %d bytes", ErrInvalid, field, maxTitle)
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if len(out) > maxListItems {
+		return nil, fmt.Errorf("%w: %s has over %d entries", ErrInvalid, field, maxListItems)
+	}
+	return out, nil
+}
+
+func mustJSON(v []string) string {
+	data, err := json.Marshal(v)
+	if err != nil {
+		panic(err) // a []string always marshals
+	}
+	return string(data)
+}
+
+func addNote(ctx context.Context, tx *sql.Tx, id, author string, now time.Time, text string) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO notes (bounty_id, author, at, text) VALUES (?, ?, ?, ?)`,
+		id, author, toMS(now), text)
+	return err
+}

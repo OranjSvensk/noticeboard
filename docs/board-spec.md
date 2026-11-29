@@ -37,7 +37,7 @@ proposed -> open -> claimed -> in_progress -> needs_review -> done
 - **in_progress:** work is happening. Progress notes are added.
 - **needs_review:** the agent says it's finished; a person checks it. From 0.3, a project may name a review agent to do this instead.
 - **done:** accepted.
-- **blocked:** waiting on something; a note says what.
+- **blocked:** waiting on something; a note says what. It goes back to `in_progress` when the wait is over, or is released or cancelled.
 - **cancelled:** dropped.
 
 ### Who may do what
@@ -50,15 +50,17 @@ proposed -> open -> claimed -> in_progress -> needs_review -> done
 | `claimed` to `in_progress`, add notes | yes (holder only) | yes |
 | `in_progress` to `needs_review` | yes (holder only) | yes |
 | `needs_review` to `done` | no in 0.1; from 0.3, only a project's named review agent, never on its own bounty | yes |
+| `needs_review` back to `in_progress` (not finished yet) | no | yes |
 | Release a claim (back to `open`) | yes (holder only) | yes |
 | Mark `blocked`, `cancelled` | holder only | yes |
+| `blocked` back to `in_progress` | yes (holder only) | yes |
 
 An agent can never edit a bounty it doesn't hold.
 
 ## 3. Claiming rules
 
 1. **Atomic.** A claim is one database transaction that checks the bounty is `open`, unblocked by dependencies, and sets the holder. If two agents claim at once, one gets it and the other gets a clear "already claimed" answer.
-2. **Leases.** A claim has an expiry: 30 minutes by default, and a project can set its own length. Any progress note renews it. Agents can't ask for a longer lease in 0.1; the project setting is the only knob. If it lapses, the bounty goes back to `open` with a note, so a crashed agent doesn't hold work forever.
+2. **Leases.** A claim has an expiry: 30 minutes by default, and a project can set its own length. Any progress note renews it. Agents can't ask for a longer lease in 0.1; the project setting is the only knob. Only `claimed` and `in_progress` work has a lease. Work in `needs_review` or `blocked` keeps its holder and never lapses; moving it back to `in_progress` starts a fresh lease. If it lapses, the bounty goes back to `open` with a note, so a crashed agent doesn't hold work forever.
 3. **One active claim per agent** by default, so an agent can't hoard. A project may raise this limit (a kanban "work in progress" limit).
 4. **Scope overlap warning.** Claiming a bounty whose `scope` overlaps another active claim returns a warning (and, by project setting, a refusal).
 
