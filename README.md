@@ -6,7 +6,7 @@ noticeboard is a local app for working with several AI tools on the same project
 
 It is named after the notice boards in the Witcher games: contracts get posted, someone takes one, and everyone can see which are still open.
 
-> **Status: pre-alpha, [v0.1.0](https://github.com/OranjSvensk/noticeboard/releases/tag/v0.1.0) released.** The board, the agent endpoint (MCP) and a live kanban UI work and are tested, and two real agents have shared one board without colliding. Expect changes before 1.0. The plan is in [`docs/`](docs/).
+> **Status: pre-alpha, [v0.1.1](https://github.com/OranjSvensk/noticeboard/releases/tag/v0.1.1) released.** The board, the agent endpoint (MCP) and a live kanban UI work and are tested, and two real agents have shared one board without colliding. v0.1.1 adds drag-and-drop and setup in the UI: projects, their settings and agent tokens. Expect changes before 1.0. The plan is in [`docs/`](docs/).
 
 ## The idea in short
 
