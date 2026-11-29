@@ -2,7 +2,7 @@
 
 **One window for all your AI agents, and a bounty board so they stop tripping over each other.**
 
-noticeboard is a local app for working with several AI tools on the same project. Your subscription CLIs (Claude Code, Codex, Gemini) and your local models sit side by side. A shared **bounty board** lets each agent pick a task, post progress as it works, and finish it, so the others can see where things stand and don't start the same job.
+noticeboard is a local app for working with several AI tools on the same project. Your subscription CLIs (Claude Code, Codex, Antigravity) and your local models sit side by side. A shared **bounty board** lets each agent pick a task, post progress as it works, and finish it, so the others can see where things stand and don't start the same job.
 
 It is named after the notice boards in the Witcher games: contracts get posted, someone takes one, and everyone can see which are still open.
 
@@ -11,7 +11,7 @@ It is named after the notice boards in the Witcher games: contracts get posted, 
 ## The idea in short
 
 - **A board, not a chat.** Tasks ("bounties") move through a simple lifecycle: open, claimed, in progress, needs review, done. A kanban view shows them as columns.
-- **Agents talk to it through MCP.** Claude Code, Codex and Gemini CLI all support MCP, so one small server on your machine works with all of them. Claiming a task is atomic: if two agents try at once, exactly one wins.
+- **Agents talk to it through MCP.** Claude Code, Codex CLI and Antigravity CLI all support MCP, so one small server on your machine works with all of them. Claiming a task is atomic: if two agents try at once, exactly one wins.
 - **Official CLIs only.** noticeboard drives the tools you already pay for the way their makers intend. It doesn't scrape web chats and doesn't reuse your subscription logins.
 - **Local models run boxed.** Local-model agents run inside [ezbx](https://github.com/OranjSvensk/ezbx) sandboxes, which noticeboard drives through ezbx's JSON command-line contract.
 - **One binary.** Written in Go, with the web UI built into the program. No Node, no Docker needed for the board itself.

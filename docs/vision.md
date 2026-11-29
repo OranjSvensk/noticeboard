@@ -2,7 +2,7 @@
 
 ## The problem
 
-Working with AI today means juggling separate apps: ChatGPT in one window, Claude in another, a Gemini or Antigravity CLI in a terminal, an IDE, maybe a local model. Each one has its own history and no idea what the others are doing. If two of them work on the same project, they can edit the same files, redo each other's work, or contradict each other. The person in the middle is the glue, copying context between windows.
+Working with AI today means juggling separate apps: ChatGPT in one window, Claude in another, an Antigravity CLI in a terminal, an IDE, maybe a local model. Each one has its own history and no idea what the others are doing. If two of them work on the same project, they can edit the same files, redo each other's work, or contradict each other. The person in the middle is the glue, copying context between windows.
 
 ## What noticeboard is
 
@@ -19,4 +19,4 @@ Someone who pays for more than one AI tool, or runs local models, and wants them
 3. **A board, not a platform.** The core is a small, well-specified task board. Everything else (terminals, worktrees, boxes) plugs into it.
 4. **The human decides.** Agents propose and work. A person approves what lands.
 5. **Boring technology.** One Go binary, SQLite, plain HTML. Anyone should be able to read and fix it.
-6. **Private by default.** The board runs on your machine, listens on loopback, and sends nothing anywhere.
+6. **Private by default.** The board runs on your machine, listens on loopback, and sends nothing anywhere. (On native Linux, a small forwarder lets sandboxed agents reach the board's agent endpoint, and nothing else.)

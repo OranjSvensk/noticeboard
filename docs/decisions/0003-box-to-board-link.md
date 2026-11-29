@@ -1,6 +1,6 @@
 # 0003: How a boxed agent reaches the board
 
-**Status:** open. Needs a spike and an ezbx change before 0.4.
+**Status:** accepted, 2026-11-28. Option A, delivered by ezbx v0.7.0 (in progress). Option B is the fallback until then.
 
 ## The problem
 
@@ -8,10 +8,29 @@ Local-model agents run in ezbx boxes. A box can only reach the model route and t
 
 ## Options
 
-**A. A "board route" on the ezbx gateway (preferred).** A third gateway listener with a fixed upstream (the host's board), switched on per box, off by default. Like the model route, it can't be used as a general relay. The gateway can add a per-box token so the box never holds a credential and the board knows which agent is calling. Needs a new ezbx release; planned for ezbx v0.6.3 (open points: allowed request types, `airgap` behaviour, threat model and tests).
+**A. A "board route" on the ezbx gateway.** A third gateway listener with a fixed upstream (the host's board), switched on per box, off by default. Like the model route, it can't be used as a general relay. The gateway adds a per-box token so the box never holds a credential and the board knows which agent is calling. Needs a new ezbx release.
 
-**B. A mounted folder.** A folder in the box holds a `BOARD.md` snapshot plus an inbox and outbox that noticeboard watches. Needs no ezbx change and keeps isolation as it is. But claims are not atomic (two boxes can both think they won), updates are delayed, and the host has to parse files an untrusted agent wrote.
+**B. A mounted folder.** A folder in the box holds a read-only `BOARD.md` snapshot plus an inbox and outbox that noticeboard watches. Needs no ezbx change and keeps isolation as it is. Claims can still be safe if only noticeboard decides them and the agent waits for its answer before starting work. But updates are slow, every step is a round trip through files, and the host has to parse files an untrusted agent wrote.
 
-## Leaning
+## Decision
 
-A. Atomic claims are the point of the board, and B can't give them. B stays documented as a fallback.
+A, built in ezbx v0.7.0. B is used only until that release is available.
+
+### How it works
+
+- **Per box.** For each boxed agent, noticeboard issues a distinct token and creates the box with `ezbx create --board-url URL --board-key-env NAME`. The token is passed through the named environment variable to the gateway only, never into the box.
+- **Inside the box.** The agent's MCP client uses `http://gateway:8001/mcp`. The gateway strips any `Authorization` header the client sends and adds the box's own bearer token.
+- **What passes.** POST, GET (server-sent events) and DELETE, on one exact path. Nothing else.
+- **Network modes.** Opt-in. Works in ezbx's `off`, `allow` and `on` modes; closed in `airgap`.
+- **Where the board listens.** On Docker Desktop the board's agent endpoint stays on host loopback. On native Linux, a small host-side forwarder accepts connections from the Docker bridge and passes them only to the agent endpoint on loopback, so the board itself never listens beyond loopback.
+- **Version check.** Before using the new flags, noticeboard runs `ezbx version --json` and checks for contract version 1 and the `board-route` feature. If it is missing, it falls back to B.
+
+### Who owns what
+
+- **noticeboard:** worktrees, approvals, issuing and revoking tokens, atomic claims with leases. It takes the caller's identity and permissions only from the token, and if it keeps MCP sessions, each session belongs to the token that opened it.
+- **ezbx:** container isolation and routing, including stripping and adding the token.
+- The browser UI and person-only actions are never reachable through the agent endpoint (see [architecture](../architecture.md)).
+
+### Rule for both options
+
+An agent starts work only after noticeboard has confirmed its claim.

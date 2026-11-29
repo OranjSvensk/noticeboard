@@ -63,7 +63,7 @@ An agent can never edit a bounty it doesn't hold.
 
 ## 4. How agents reach the board (MCP)
 
-The board runs an MCP server on loopback, using the streamable HTTP transport, plus a stdio launcher for CLIs that prefer it. Tools:
+The board runs an MCP server on loopback at `/mcp`, on its own agent port, separate from the browser UI (see [architecture](architecture.md)). It uses the streamable HTTP transport, plus a stdio launcher for CLIs that prefer it. Tools:
 
 | Tool | What it does |
 |---|---|
@@ -74,9 +74,19 @@ The board runs an MCP server on loopback, using the streamable HTTP transport, p
 | `release_bounty` | Give a claim back |
 | `propose_bounty` | Create a `proposed` bounty (for example a follow-up the agent found) |
 
-**Identity.** Every agent connects with its own token, so the board knows who is calling and an agent can't pretend to be another. For boxed agents the token is meant to be added by ezbx's gateway and never enter the box (see [ADR 0003](decisions/0003-box-to-board-link.md)).
+**Identity.** Every agent connects with its own token, so the board knows who is calling and an agent can't pretend to be another.
 
-**Fallback for tools without MCP:** the board writes a read-only `BOARD.md` snapshot that any model can read.
+- noticeboard issues and revokes the tokens. A revoked token stops working at once.
+- Who the caller is, and what it may do, comes only from the token, never from anything the caller says about itself.
+- If the server keeps MCP sessions, each session belongs to the token that opened it. A session id used with a different token is refused.
+- For boxed agents, ezbx's gateway adds the token, so it never enters the box (see [ADR 0003](decisions/0003-box-to-board-link.md)).
+- The agent endpoint offers only the tools above. Person-only moves (approve, assign, accept, cancel, token changes) exist only on the UI side.
+
+**Confirmed claims.** An agent starts work on a bounty only after the board has confirmed its claim.
+
+**Fallbacks:**
+- For tools without MCP, the board writes a read-only `BOARD.md` snapshot that any model can read.
+- For boxed agents before ezbx's board route is available, a per-box folder carries the snapshot plus an inbox and outbox. The agent writes a claim request to its outbox and waits; noticeboard decides it with the same atomic claim and writes the answer to the inbox.
 
 ## 5. Kanban view
 

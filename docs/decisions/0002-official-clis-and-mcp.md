@@ -4,7 +4,7 @@
 
 ## Choice
 
-Subscription-based agents (Claude Code, Codex CLI, Gemini CLI and similar) are run through their official command-line tools. They coordinate through a board exposed as an MCP server.
+Subscription-based agents (Claude Code, Codex CLI, Antigravity CLI and similar) are run through their official command-line tools. They coordinate through a board exposed as an MCP server.
 
 ## Why
 
