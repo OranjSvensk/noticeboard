@@ -73,13 +73,17 @@ The board runs an MCP server on loopback at `/mcp`, on its own agent port, separ
 | `list_bounties` | List by status, label or claimant; open ones that are claimable by default |
 | `get_bounty` | One bounty with its notes |
 | `claim_bounty` | Atomic claim; returns the lease |
-| `update_bounty` | Add a progress note and renew the lease; optionally move to `needs_review` or `blocked` |
+| `update_bounty` | Add a progress note and renew the lease; optionally move to `in_progress` (start or resume), `needs_review` or `blocked`, in the same change |
 | `release_bounty` | Give a claim back |
 | `propose_bounty` | Create a `proposed` bounty (for example a follow-up the agent found), optionally with a `parent` to split a task |
+| `whoami` | Say which agent the board knows the caller as; used to check a CLI's setup |
+
+Board errors such as "already claimed" come back as tool errors the agent can read, not as protocol failures. Unexpected errors are logged on the board and reach the agent only as a plain message.
 
 **Identity.** Every agent connects with its own token, so the board knows who is calling and an agent can't pretend to be another.
 
-- noticeboard issues and revokes the tokens. A revoked token stops working at once.
+- noticeboard issues and revokes the tokens. A revoked token stops working at once: every request is checked against the board.
+- Only a hash (SHA-256) of each token is stored. A token is shown once, when it is issued. Each agent has at most one.
 - Who the caller is, and what it may do, comes only from the token, never from anything the caller says about itself.
 - If the server keeps MCP sessions, each session belongs to the token that opened it. A session id used with a different token is refused.
 - For boxed agents, ezbx's gateway adds the token, so it never enters the box (see [ADR 0003](decisions/0003-box-to-board-link.md)).

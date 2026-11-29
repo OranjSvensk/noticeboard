@@ -8,7 +8,16 @@ import (
 
 // schemaVersion is stored in SQLite's user_version. Each later change to
 // the tables adds a step to migrate and raises this number.
-const schemaVersion = 1
+const schemaVersion = 2
+
+// schemaV2 adds agent tokens. Only a hash of each token is stored.
+var schemaV2 = []string{
+	`CREATE TABLE tokens (
+		agent      TEXT PRIMARY KEY,
+		hash       BLOB NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL
+	)`,
+}
 
 var schemaV1 = []string{
 	`CREATE TABLE projects (
@@ -73,10 +82,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	case v > schemaVersion:
 		return fmt.Errorf("board database has schema %d; this noticeboard only knows up to %d", v, schemaVersion)
 	}
-	if v == 0 {
-		for _, stmt := range schemaV1 {
+	// Each step runs once, in order, from the version the file is at.
+	steps := [][]string{schemaV1, schemaV2}
+	for i := v; i < schemaVersion; i++ {
+		for _, stmt := range steps[i] {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("create schema: %w", err)
+				return fmt.Errorf("schema step %d: %w", i+1, err)
 			}
 		}
 	}

@@ -39,6 +39,12 @@
 
 Both can be changed. The example configs in [`examples/`](../examples/) use the agent port default.
 
+## Person-side commands
+
+Until the UI exists, a person sets up the board from the terminal: `noticeboard project add`, `noticeboard token add|list|revoke`. These commands open the board database directly and never go through the agent port, so the rule that agent tokens can't reach person-only actions still holds. They stay useful for scripting after the UI arrives.
+
+The database lives in the per-user app-data folder (`%LOCALAPPDATA%\noticeboard\board.db` on Windows); `--db` picks another file.
+
 ## Rules the design keeps
 
 - Loopback only. The board's own ports never listen beyond loopback; the Linux forwarder is the one narrow exception, and it only reaches `/mcp`. No outbound connections made by the board.

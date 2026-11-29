@@ -1,0 +1,322 @@
+// Command noticeboard runs the board and manages it from the terminal.
+//
+// The person-side commands (project, token) open the board database
+// directly. They never go through the agent port, so nothing a person may
+// do is reachable with an agent token.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/OranjSvensk/noticeboard/internal/board"
+	"github.com/OranjSvensk/noticeboard/internal/mcp"
+)
+
+// version is set at release time with -ldflags.
+var version = "dev"
+
+const usage = `noticeboard: a bounty board for AI agents
+
+Usage:
+  noticeboard serve [--db PATH] [--addr 127.0.0.1:8765]
+  noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N] [--db PATH]
+  noticeboard token add AGENT [--db PATH]
+  noticeboard token list [--db PATH]
+  noticeboard token revoke AGENT [--db PATH]
+  noticeboard version
+
+The board database defaults to %s.
+`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "noticeboard:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprintf(out, usage, defaultDBPath())
+		return nil
+	}
+	switch args[0] {
+	case "serve":
+		return serve(args[1:])
+	case "project":
+		return project(args[1:], out)
+	case "token":
+		return token(args[1:], out)
+	case "version", "--version":
+		fmt.Fprintln(out, "noticeboard", version)
+		return nil
+	case "help", "-h", "--help":
+		fmt.Fprintf(out, usage, defaultDBPath())
+		return nil
+	}
+	return fmt.Errorf("unknown command %q; run noticeboard with no arguments for help", args[0])
+}
+
+// defaultDBPath is the board file in the usual per-user app-data folder.
+func defaultDBPath() string {
+	var dir string
+	switch runtime.GOOS {
+	case "windows":
+		dir = os.Getenv("LOCALAPPDATA")
+	case "darwin":
+		dir, _ = os.UserConfigDir() // ~/Library/Application Support
+	default:
+		dir = os.Getenv("XDG_DATA_HOME")
+		if dir == "" {
+			if home, err := os.UserHomeDir(); err == nil {
+				dir = filepath.Join(home, ".local", "share")
+			}
+		}
+	}
+	if dir == "" {
+		dir = "."
+	}
+	return filepath.Join(dir, "noticeboard", "board.db")
+}
+
+// flags parses args, allowing flags before and after the positional ones.
+func flags(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos, args = append(pos, args[0]), args[1:]
+	}
+}
+
+func openBoard(ctx context.Context, path string) (*board.Board, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	return board.Open(ctx, path, nil)
+}
+
+type serveConfig struct{ db, addr string }
+
+// parseServe reads serve's flags and refuses a non-loopback address. It is
+// separate from serve so tests can check the refusal without ever opening
+// a port.
+func parseServe(args []string) (serveConfig, error) {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	db := fs.String("db", defaultDBPath(), "board database file")
+	addr := fs.String("addr", "127.0.0.1:8765", "agent port address (loopback only)")
+	if pos, err := flags(fs, args); err != nil {
+		return serveConfig{}, err
+	} else if len(pos) > 0 {
+		return serveConfig{}, fmt.Errorf("serve takes no arguments, got %q", pos)
+	}
+	if err := checkLoopback(*addr); err != nil {
+		return serveConfig{}, err
+	}
+	return serveConfig{db: *db, addr: *addr}, nil
+}
+
+// listenLoopback checks the address once more right before listening, so
+// no other path can open the agent port on the network.
+func listenLoopback(addr string) (net.Listener, error) {
+	if err := checkLoopback(addr); err != nil {
+		return nil, err
+	}
+	return net.Listen("tcp", addr)
+}
+
+func serve(args []string) error {
+	cfg, err := parseServe(args)
+	if err != nil {
+		return err
+	}
+	db, addr := &cfg.db, &cfg.addr
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	b, err := openBoard(ctx, *db)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+
+	// Return lapsed claims once a minute, so the board catches up even when
+	// no one writes.
+	go func() {
+		tick := time.NewTicker(time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if n, err := b.ExpireLeases(ctx); err != nil && ctx.Err() == nil {
+					log.Printf("lease sweep: %v", err)
+				} else if n > 0 {
+					log.Printf("returned %d lapsed claims to open", n)
+				}
+			}
+		}
+	}()
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           mcp.NewHandler(b, mcp.Options{Version: version}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	ln, err := listenLoopback(*addr)
+	if err != nil {
+		return err
+	}
+	log.Printf("noticeboard %s: agents connect to http://%s/mcp (board %s)", version, ln.Addr(), *db)
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Print("shutting down")
+	// Open event streams would hold Shutdown forever, so give it a deadline
+	// and then close what is left.
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		srv.Close()
+	}
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// checkLoopback refuses any address that isn't loopback, so the board never
+// listens on the network by mistake.
+func checkLoopback(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("address %q: %w", addr, err)
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("address %q is not loopback; noticeboard only listens on 127.0.0.1, ::1 or localhost", addr)
+}
+
+func project(args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "add" {
+		return errors.New("usage: noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N]")
+	}
+	fs := flag.NewFlagSet("project add", flag.ContinueOnError)
+	db := fs.String("db", defaultDBPath(), "board database file")
+	lease := fs.Int("lease-minutes", 0, "how long a claim lasts without a note (default 30)")
+	maxActive := fs.Int("max-active", 0, "claims one agent may hold at once (default 1, -1 for no limit)")
+	pos, err := flags(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(pos) < 1 || len(pos) > 2 {
+		return errors.New("usage: noticeboard project add KEY [NAME]")
+	}
+	p := board.Project{Key: pos[0], LeaseMinutes: *lease, MaxActive: *maxActive}
+	if len(pos) == 2 {
+		p.Name = pos[1]
+	}
+	ctx := context.Background()
+	b, err := openBoard(ctx, *db)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	p, err = b.CreateProject(ctx, board.PersonActor(), p)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Added project %s (%s): leases %d minutes, ", p.Key, p.Name, p.LeaseMinutes)
+	if p.MaxActive < 0 {
+		fmt.Fprintln(out, "no claim limit.")
+	} else {
+		fmt.Fprintf(out, "%d active claim(s) per agent.\n", p.MaxActive)
+	}
+	return nil
+}
+
+func token(args []string, out io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: noticeboard token add|list|revoke")
+	}
+	fs := flag.NewFlagSet("token "+args[0], flag.ContinueOnError)
+	db := fs.String("db", defaultDBPath(), "board database file")
+	pos, err := flags(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	b, err := openBoard(ctx, *db)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	person := board.PersonActor()
+
+	switch args[0] {
+	case "add":
+		if len(pos) != 1 {
+			return errors.New("usage: noticeboard token add AGENT")
+		}
+		tok, err := b.IssueToken(ctx, person, pos[0])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Token for %s (shown once; noticeboard keeps only a hash):\n\n  %s\n\n", pos[0], tok)
+		fmt.Fprintln(out, "Set it in the terminal you start the agent's CLI from, for example:")
+		fmt.Fprintf(out, "  $env:NOTICEBOARD_TOKEN = \"%s\"\n", tok)
+		return nil
+	case "list":
+		list, err := b.ListTokens(ctx, person)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "No tokens.")
+		}
+		for _, t := range list {
+			fmt.Fprintf(out, "%-20s issued %s\n", t.Agent, t.CreatedAt.Local().Format("2006-01-02 15:04"))
+		}
+		return nil
+	case "revoke":
+		if len(pos) != 1 {
+			return errors.New("usage: noticeboard token revoke AGENT")
+		}
+		if err := b.RevokeToken(ctx, person, pos[0]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Revoked the token for %s. It stops working on its next request.\n", pos[0])
+		return nil
+	}
+	return fmt.Errorf("unknown token command %q (want %s)", args[0], strings.Join([]string{"add", "list", "revoke"}, ", "))
+}
