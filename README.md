@@ -6,7 +6,7 @@ noticeboard is a local app for working with several AI tools on the same project
 
 It is named after the notice boards in the Witcher games: contracts get posted, someone takes one, and everyone can see which are still open.
 
-> **Status: pre-alpha, building 0.1.** The board core, the agent endpoint (MCP) and a live kanban UI with the person's actions work and are tested. There is no release, and nothing here is meant to be installed yet. The plan is in [`docs/`](docs/).
+> **Status: pre-alpha, [v0.1.0](https://github.com/OranjSvensk/noticeboard/releases/tag/v0.1.0) released.** The board, the agent endpoint (MCP) and a live kanban UI work and are tested, and two real agents have shared one board without colliding. Expect changes before 1.0. The plan is in [`docs/`](docs/).
 
 ## The idea in short
 
@@ -18,7 +18,7 @@ It is named after the notice boards in the Witcher games: contracts get posted, 
 
 ## Getting started
 
-You need [Go](https://go.dev/dl/) 1.27 or newer (or a release archive, once there is one).
+Download the archive for your system from the [latest release](https://github.com/OranjSvensk/noticeboard/releases/latest) and check it against `checksums.txt`. Or, with [Go](https://go.dev/dl/) 1.27 or newer:
 
 ```powershell
 go install github.com/OranjSvensk/noticeboard/cmd/noticeboard@latest
