@@ -14,6 +14,7 @@ The board is the heart of noticeboard. This page defines what a bounty is, how i
 | `scope` | File globs or areas it touches, for example `internal/web/**`. Used to warn about overlap |
 | `labels` | Free tags |
 | `depends_on` | Other bounty ids that must be done first |
+| `parent` | Optional: the bounty this one was split from (see sub-bounties in section 5) |
 | `claimed_by` | The agent holding it, if any |
 | `lease_expires` | When the claim lapses unless renewed |
 | `created_by` | `human` or an agent name |
@@ -34,7 +35,7 @@ proposed -> open -> claimed -> in_progress -> needs_review -> done
 - **open:** free to claim, if its dependencies are done.
 - **claimed:** an agent holds it and has not started yet.
 - **in_progress:** work is happening. Progress notes are added.
-- **needs_review:** the agent says it's finished; a person (or a review agent, later) checks it.
+- **needs_review:** the agent says it's finished; a person checks it. From 0.3, a project may name a review agent to do this instead.
 - **done:** accepted.
 - **blocked:** waiting on something; a note says what.
 - **cancelled:** dropped.
@@ -48,7 +49,7 @@ proposed -> open -> claimed -> in_progress -> needs_review -> done
 | `open` to `claimed` | yes (claim) | yes (assign) |
 | `claimed` to `in_progress`, add notes | yes (holder only) | yes |
 | `in_progress` to `needs_review` | yes (holder only) | yes |
-| `needs_review` to `done` | no (unless a project allows it) | yes |
+| `needs_review` to `done` | no in 0.1; from 0.3, only a project's named review agent, never on its own bounty | yes |
 | Release a claim (back to `open`) | yes (holder only) | yes |
 | Mark `blocked`, `cancelled` | holder only | yes |
 
@@ -57,7 +58,7 @@ An agent can never edit a bounty it doesn't hold.
 ## 3. Claiming rules
 
 1. **Atomic.** A claim is one database transaction that checks the bounty is `open`, unblocked by dependencies, and sets the holder. If two agents claim at once, one gets it and the other gets a clear "already claimed" answer.
-2. **Leases.** A claim has an expiry (default 30 minutes). Any progress note renews it. If it lapses, the bounty goes back to `open` with a note, so a crashed agent doesn't hold work forever.
+2. **Leases.** A claim has an expiry: 30 minutes by default, and a project can set its own length. Any progress note renews it. Agents can't ask for a longer lease in 0.1; the project setting is the only knob. If it lapses, the bounty goes back to `open` with a note, so a crashed agent doesn't hold work forever.
 3. **One active claim per agent** by default, so an agent can't hoard. A project may raise this limit (a kanban "work in progress" limit).
 4. **Scope overlap warning.** Claiming a bounty whose `scope` overlaps another active claim returns a warning (and, by project setting, a refusal).
 
@@ -72,7 +73,7 @@ The board runs an MCP server on loopback at `/mcp`, on its own agent port, separ
 | `claim_bounty` | Atomic claim; returns the lease |
 | `update_bounty` | Add a progress note and renew the lease; optionally move to `needs_review` or `blocked` |
 | `release_bounty` | Give a claim back |
-| `propose_bounty` | Create a `proposed` bounty (for example a follow-up the agent found) |
+| `propose_bounty` | Create a `proposed` bounty (for example a follow-up the agent found), optionally with a `parent` to split a task |
 
 **Identity.** Every agent connects with its own token, so the board knows who is calling and an agent can't pretend to be another.
 
@@ -100,6 +101,8 @@ Kanban is a view over the same data, not a separate feature. The columns are the
 
 **Cards** show the title, id, priority, labels, the holder (name and colour), and for claimed work a small lease countdown. A dot marks scope overlap. Opening a card shows the description, dependencies and the notes log.
 
+**Sub-bounties.** A bounty with children shows a small badge such as "2/3 done", and opening it lists them. Children are ordinary cards in their own columns, linked by `parent`. There is no nesting or tree view. If the parent has to wait for its children, that is a `depends_on`, set like any other.
+
 **Boards and filters.** One board per project, with a project switcher. Filters by agent, label and priority. An optional swimlane view groups cards by agent.
 
 **Who moves cards.**
@@ -115,11 +118,13 @@ Kanban is a view over the same data, not a separate feature. The columns are the
 
 ## 6. Storage
 
-SQLite (a single file in the user's app-data folder, not in the project repo), using a pure-Go driver so no C compiler is needed. A project's bounties are exported to `BOARD.md` on every change; the file is a snapshot, never read back as the source of truth.
+SQLite (a single file in the user's app-data folder, never in the project repo), using a pure-Go driver so no C compiler is needed. There is no per-repo database: a binary file in git can't be merged. A project's bounties are exported to `BOARD.md` on every change; the file is a snapshot, never read back as the source of truth.
 
-## 7. Open questions
+## 7. Settled questions
 
-1. Should `needs_review` always need a person, or can a project name a review agent?
-2. How big is the default lease, and should agents be able to ask for a longer one?
-3. Do bounties get stored per repo (so the board travels with a clone) or only in app data? Current lean: app data, with an optional export.
-4. How should sub-bounties (an agent splitting its task) be shown on the board?
+These were open until 2026-11-28. No open questions are left for 0.1.
+
+1. **Review.** In 0.1 only a person moves `needs_review` to `done`. From 0.3, a project may name a review agent, which can never accept its own bounty (section 2).
+2. **Lease length.** 30 minutes by default, set per project, renewed by any note. Agents can't ask for longer in 0.1 (section 3).
+3. **Storage.** App data only, plus the `BOARD.md` snapshot (section 6).
+4. **Sub-bounties.** One optional `parent` field and a badge on the parent card. No nesting (sections 1 and 5).
