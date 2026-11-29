@@ -11,7 +11,7 @@ import (
 	"github.com/OranjSvensk/noticeboard/internal/board"
 )
 
-var csrfRe = regexp.MustCompile(`"X-CSRF-Token": "([A-Za-z0-9_-]+)"`)
+var csrfRe = regexp.MustCompile(`"X-CSRF-Token": "([A-Za-z0-9_-]+)"`) // privacy-ok: a pattern, not a secret
 
 // csrfToken reads the CSRF value the page hands the browser.
 func csrfToken(t *testing.T, base string) string {

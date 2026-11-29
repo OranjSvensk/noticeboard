@@ -16,6 +16,37 @@ It is named after the notice boards in the Witcher games: contracts get posted, 
 - **Local models run boxed.** Local-model agents run inside [ezbx](https://github.com/OranjSvensk/ezbx) sandboxes, which noticeboard drives through ezbx's JSON command-line contract.
 - **One binary.** Written in Go, with the web UI built into the program. No Node, no Docker needed for the board itself.
 
+## Getting started
+
+You need [Go](https://go.dev/dl/) 1.27 or newer (or a release archive, once there is one).
+
+```powershell
+go install github.com/OranjSvensk/noticeboard/cmd/noticeboard@latest
+```
+
+1. Add a project. `--folder` is optional; it is where the read-only `BOARD.md` snapshot goes, usually the project's repo.
+
+   ```powershell
+   noticeboard project add NB "My project" --folder C:\Users\Example\my-project
+   ```
+
+2. Give each agent its own token. It is shown once.
+
+   ```powershell
+   noticeboard token add claude
+   noticeboard token add codex
+   ```
+
+3. Start the board, then open <http://127.0.0.1:8766/> in your browser.
+
+   ```powershell
+   noticeboard serve
+   ```
+
+4. Point each CLI at `http://127.0.0.1:8765/mcp` with its token, using the files in [`examples/`](examples/). Post a bounty with **New bounty** and ask an agent to pick up work from the board.
+
+Everything listens on your own machine only (`127.0.0.1`). The board lives in `%LOCALAPPDATA%\noticeboard\board.db` on Windows; `--db` picks another file.
+
 ## Supported CLIs
 
 noticeboard isn't tied to any one AI company. A CLI can join the board if it runs on your own subscription plan (a plan plus API keys is fine; API keys only is not), the plan allows the way noticeboard runs it, and it can reach an MCP server over HTTP with a token. The full rule is in [ADR 0002](docs/decisions/0002-official-clis-and-mcp.md).

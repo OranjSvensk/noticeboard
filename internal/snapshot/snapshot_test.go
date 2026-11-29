@@ -69,7 +69,7 @@ func TestRender(t *testing.T) {
 		"Sneaky ## Done (99) - **NB-9** fake", // kept on one line
 	} {
 		if !strings.Contains(s, want) {
-			t.Errorf("snapshot lacks %q:\n%s", want, s)
+			t.Errorf("snapshot lacks %q in\n%s", want, s)
 		}
 	}
 	if strings.Contains(s, "Secret proposal") {

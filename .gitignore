@@ -41,3 +41,6 @@ coverage.out
 *.log
 .DS_Store
 Thumbs.db
+
+# ---------- Private scan terms (one per line; never commit) ----------
+.githooks/private-terms.txt

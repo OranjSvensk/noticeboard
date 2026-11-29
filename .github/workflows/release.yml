@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to exact commits, so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Privacy scan
+        env:
+          NB_PRIVATE_TERMS: ${{ secrets.NB_PRIVATE_TERMS }}
+        run: |
+          sh scripts/privacy-scan-test.sh
+          sh scripts/privacy-scan.sh --all
+          sh scripts/privacy-scan.sh --history 949cb04
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test with the race detector
+        run: go test -race ./...
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build release archives
+        run: |
+          set -eu
+          mkdir -p dist
+          tag="${GITHUB_REF_NAME}"
+          ldflags="-s -w -X main.version=${tag}"
+
+          for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            stage="stage-${goos}-${goarch}"
+            mkdir -p "${stage}/examples"
+            bin="noticeboard"
+            if [ "${goos}" = "windows" ]; then
+              bin="noticeboard.exe"
+            fi
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="${ldflags}" -o "${stage}/${bin}" ./cmd/noticeboard
+            cp README.md LICENSE "${stage}/"
+            cp examples/* "${stage}/examples/"
+            if [ "${goos}" = "windows" ]; then
+              (cd "${stage}" && zip -q -r "../dist/noticeboard-${tag}-${goos}-${goarch}.zip" .)
+            else
+              tar -C "${stage}" -czf "dist/noticeboard-${tag}-${goos}-${goarch}.tar.gz" .
+            fi
+          done
+
+          (cd dist && sha256sum noticeboard-* > checksums.txt)
+      - name: Verify the Linux amd64 release archive
+        run: |
+          set -eu
+          (cd dist && sha256sum --check checksums.txt)
+          unpacked="$(mktemp -d)"
+          tar -xzf "dist/noticeboard-${GITHUB_REF_NAME}-linux-amd64.tar.gz" -C "${unpacked}"
+          cd "${unpacked}"
+          test "$(./noticeboard version)" = "noticeboard ${GITHUB_REF_NAME}"
+
+          # A real run: a project, a token, both ports up, a 401 without the
+          # token and a working MCP handshake with it.
+          db="$(mktemp -d)/board.db"
+          ./noticeboard project add NB --db "${db}"
+          token="$(./noticeboard token add wren --db "${db}" | sed -n 3p | tr -d ' ')"
+          ./noticeboard serve --db "${db}" &
+          pid=$!
+          trap 'kill ${pid} 2>/dev/null || true' EXIT
+          for i in $(seq 1 50); do curl -fs http://127.0.0.1:8766/p/NB >/dev/null && break; sleep 0.1; done
+          curl -fs http://127.0.0.1:8766/p/NB | grep -q "Needs review"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8765/mcp)" = 401
+          curl -fs -X POST http://127.0.0.1:8765/mcp \
+            -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" \
+            -H "Accept: application/json, text/event-stream" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-check","version":"0"}}}' \
+            | grep -q '"name":"noticeboard"'
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME}"
+          notes_file="$(mktemp)"
+          cat <<EOF > "${notes_file}"
+          First release, ${tag}: one bounty board that AI command-line agents share through MCP, with a live kanban view for you.
+
+          - **Board:** bounties with a state machine, atomic claims with leases, one active claim per agent, dependencies, sub-bounties and a scope-overlap warning. SQLite, one file in your app-data folder.
+          - **Agents (MCP):** seven tools on \`127.0.0.1:8765/mcp\`, one token per agent (stored only as a hash). Tested with Claude Code, Codex CLI and Antigravity CLI; see [examples/](https://github.com/${GITHUB_REPOSITORY}/tree/${tag}/examples).
+          - **You (web UI):** a live kanban board on \`127.0.0.1:8766\`, with buttons for posting, approving, assigning, accepting and the rest, protected against other web pages.
+          - **BOARD.md:** an optional read-only snapshot in your project's folder for tools without MCP.
+          - **Getting started:** download an archive below (verify it against \`checksums.txt\`) or run \`go install github.com/OranjSvensk/noticeboard/cmd/noticeboard@${tag}\`, then follow the README.
+
+          Pre-alpha: expect changes before 1.0.
+
+          EOF
+          gh release create "${tag}" dist/* --title "noticeboard ${tag}" --notes-file "${notes_file}" --generate-notes
