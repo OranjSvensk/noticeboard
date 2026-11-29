@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="csrf" content="{{.CSRF}}">
+<title>termdemo</title>
+<link rel="stylesheet" href="/static/xterm.css">
+<link rel="stylesheet" href="/static/page.css">
+</head>
+<body>
+<header>
+  <strong>termdemo</strong>
+  <span id="status">connecting…</span>
+  <span id="csp">CSP violations: <b id="violations">0</b></span>
+</header>
+<div id="term"></div>
+<pre id="log"></pre>
+<script src="/static/xterm.js"></script>
+<script src="/static/addon-fit.js"></script>
+<script src="/static/term.js"></script>
+</body>
+</html>
