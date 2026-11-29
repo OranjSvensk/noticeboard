@@ -24,7 +24,8 @@
 
 {{define "card"}}
 <article class="card priority-{{.Priority}}" id="card-{{.ID}}"
-         hx-get="/b/{{.ID}}" hx-target="#detail" hx-trigger="click" tabindex="0">
+         hx-get="/b/{{.ID}}" hx-target="#detail" hx-trigger="click" tabindex="0"
+         draggable="true" data-id="{{.ID}}" data-status="{{.Status}}" data-version="{{.Version}}" data-drop="{{dropTargets .}}">
   <div class="card-top">
     <span class="id">{{.ID}}</span>
     {{if ne .Priority "normal"}}<span class="prio">{{.Priority}}</span>{{end}}

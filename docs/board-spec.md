@@ -113,14 +113,14 @@ Kanban is a view over the same data, not a separate feature. The columns are the
 
 **Who moves cards.**
 - Agents move their own cards only through MCP; the UI updates live when they do.
-- A person can drag cards, but only along moves the table in section 2 allows. A drop that isn't allowed snaps back with a reason.
+- A person can drag cards, but only along moves the table in section 2 allows; the allowed columns light up while dragging. A drop the board refuses leaves the card where it was and opens it with the reason. Dropping an open card on Claimed opens its Assign form, since a claim needs an agent.
 - People also get buttons for the common moves: post, approve, assign, release, accept, cancel.
 
 **Live updates.** The UI subscribes to a server-sent-events stream, so a claim made by an agent moves its card within a second, with no page reload. Every change carries the bounty's `version`. A person's drag based on an old version is rejected, and the card refreshes.
 
-**How it is built (see [ADR 0001](decisions/0001-go-and-htmx.md)).** Server-rendered HTML with htmx for actions and live fragments, and the small SortableJS library for drag-and-drop. If this ever limits the UI, the same server API can feed a React build without changing the board.
+**How it is built (see [ADR 0001](decisions/0001-go-and-htmx.md)).** Server-rendered HTML with htmx for actions and live fragments, and the browser's built-in drag-and-drop (no library: cards only move between columns, never within one). If this ever limits the UI, the same server API can feed a React build without changing the board.
 
-**Version plan.** 0.1 ships the board, filters and button actions with live updates. Drag-and-drop comes in 0.1.x once the rules are solid. Swimlanes and WIP limits per project follow.
+**Version plan.** 0.1 ships the board, filters and button actions with live updates. 0.1.x adds drag-and-drop and setup in the UI (projects, settings, tokens). Swimlanes and WIP limits per project follow.
 
 ## 6. Storage
 

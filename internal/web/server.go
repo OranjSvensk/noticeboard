@@ -76,6 +76,7 @@ func NewHandler(b *board.Board, opts Options) (http.Handler, error) {
 		"leaseLeft":   s.leaseLeft,
 		"statusTitle": statusTitle,
 		"join":        strings.Join,
+		"dropTargets": dropTargets,
 	}).ParseFS(webfiles.Templates, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -298,7 +299,29 @@ func (s *server) act(w http.ResponseWriter, r *http.Request) {
 	default:
 		_, err = s.b.Move(ctx, person, id, board.Status(to), note, version)
 	}
+	// A drag-and-drop that worked needs no panel: the board refreshes and
+	// the card shows up in its new column. One that didn't opens the
+	// card with the reason, and the card stays where it was.
+	if err == nil && r.PostForm.Get("drag") == "1" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	s.renderDetail(w, r, id, s.message(err))
+}
+
+// dropTargets lists, space-separated, the columns a person may drag a card
+// to. The page only uses it to highlight columns while dragging; the board
+// still decides every drop. Dropping an open card on Claimed opens its
+// Assign form, since a claim needs an agent.
+func dropTargets(b *board.Bounty) string {
+	var out []string
+	if b.Status == board.StatusOpen {
+		out = append(out, string(board.StatusClaimed))
+	}
+	for _, to := range board.Moves(person, b) {
+		out = append(out, string(to))
+	}
+	return strings.Join(out, " ")
 }
 
 // message turns a board error into text for the person. Unexpected
