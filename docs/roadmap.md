@@ -16,7 +16,7 @@ Short experiments, thrown away or kept as examples, to remove risk before buildi
 1. **MCP spike:** a tiny Go MCP server with one tool, called from Claude Code, Codex CLI and Antigravity CLI, then from any other CLI that qualifies under [ADR 0002](decisions/0002-official-clis-and-mcp.md). Confirms each can connect over HTTP with a token, that DELETE ends a session, and (if the SDK keeps sessions) that a session opened with one token is refused with another.
 2. **Claim spike:** two clients claiming the same bounty at the same moment; exactly one wins.
 3. **Terminal spike (before 0.2):** Windows ConPTY in Go streaming to xterm.js over a WebSocket.
-4. **Box-to-board spike (before 0.4, once ezbx v0.7.0 ships):** a boxed agent claims a bounty through `http://gateway:8001/mcp`; a token the box sends itself is ignored. See [ADR 0003](decisions/0003-box-to-board-link.md).
+4. **Box-to-board spike (before 0.4; needs ezbx v0.7.0, now released):** a boxed agent claims a bounty through `http://gateway:8001/mcp`; a token the box sends itself is ignored. See [ADR 0003](decisions/0003-box-to-board-link.md).
 
 ## Later ideas (not planned)
 

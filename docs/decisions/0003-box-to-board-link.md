@@ -1,6 +1,6 @@
 # 0003: How a boxed agent reaches the board
 
-**Status:** accepted, 2026-11-28. Option A, delivered by ezbx v0.7.0 (in progress). Option B is the fallback until then.
+**Status:** accepted, 2026-11-28. Option A, delivered by ezbx v0.7.0 (released 2026-11-28). Option B is the fallback for older ezbx installs.
 
 ## The problem
 
@@ -22,6 +22,7 @@ A, built in ezbx v0.7.0. B is used only until that release is available.
 - **Inside the box.** The agent's MCP client uses `http://gateway:8001/mcp`. The gateway strips any `Authorization` header the client sends and adds the box's own bearer token.
 - **What passes.** POST, GET (server-sent events) and DELETE, on one exact path. Nothing else.
 - **Network modes.** Opt-in. Works in ezbx's `off`, `allow` and `on` modes; closed in `airgap`.
+- **Host header.** The board's MCP server refuses requests whose `Host` isn't a loopback name (protection against DNS rebinding). ezbx sends a loopback `Host` when `--board-url` uses `127.0.0.1`, `localhost` or `::1`, or a bridge address on Linux, so noticeboard always passes one of those, never `host.docker.internal`.
 - **Where the board listens.** On Docker Desktop the board's agent endpoint stays on host loopback. On native Linux, a small host-side forwarder accepts connections from the Docker bridge and passes them only to the agent endpoint on loopback, so the board itself never listens beyond loopback.
 - **Version check.** Before using the new flags, noticeboard runs `ezbx version --json` and checks for contract version 1 and the `board-route` feature. If it is missing, it falls back to B.
 
