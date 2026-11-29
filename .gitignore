@@ -1,0 +1,43 @@
+# ---------- Secrets and local configuration (never commit) ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+config/local.*
+*.local.json
+*.local.toml
+*.local.yaml
+
+# ---------- Local board data (the database lives outside the repo, but just in case) ----------
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+BOARD.md.local
+
+# ---------- Agent files (kept private, not published) ----------
+thoughts/
+agents/
+AGENTS.md
+agents.md
+CLAUDE.md
+GEMINI.md
+.claude/
+.gemini/
+HANDOFF*.md
+handoffs/
+
+# ---------- Generated and noisy files ----------
+*.exe
+/noticeboard
+dist/
+coverage.out
+*.log
+.DS_Store
+Thumbs.db
