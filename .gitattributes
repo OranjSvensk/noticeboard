@@ -1,0 +1,7 @@
+# Keep text files with LF line endings in the repo and in every checkout,
+# on Windows too. Go tools and the docs all expect LF.
+* text=auto eol=lf
+
+# Windows scripts keep CRLF, which cmd.exe needs.
+*.bat text eol=crlf
+*.cmd text eol=crlf

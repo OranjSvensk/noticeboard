@@ -39,7 +39,17 @@ Run on 2026-11-28, Windows 11, Go 1.27.4, `github.com/modelcontextprotocol/go-sd
   ```
 
   Without the last line, a scripted run refuses the call ("MCP tool call requires approval"). The allowed values are `auto`, `prompt`, `writes` and `approve`. `approve` is right for the board, whose tools only touch the board.
-- **Antigravity CLI:** not tried yet; not installed on this machine. (Antigravity CLI replaces Gemini CLI, which no longer supports solo accounts.)
+- **Antigravity CLI (`agy`) 1.5.20:** connected with `agy -p` from a throwaway folder and the answer was `kit`. A wrong token failed at `initialize` with `Unauthorized`. (Antigravity CLI replaces Gemini CLI, which no longer serves personal accounts.) Nothing global changed:
+  - The server came from a workspace-only `<folder>/.agents/mcp_config.json`:
+
+    ```json
+    { "mcpServers": { "nbspike": {
+        "serverUrl": "http://127.0.0.1:8765/mcp",
+        "headers": { "Authorization": "Bearer <token>" } } } }
+    ```
+
+  - Headless mode denies MCP calls unless allowed. The allow-rule was passed for that run only, with `--settings '{"permissions":{"allow":["mcp(nbspike/whoami)"]}}'`. The format is `mcp(server/tool)`, `mcp(server/*)` or `mcp(*)`. No need for `--dangerously-skip-permissions`.
+  - `agy` caches each tool's schema in `~/.gemini/antigravity-cli/mcp/<server>/` (no token in it).
 
 **Findings**
 
