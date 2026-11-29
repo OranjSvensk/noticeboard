@@ -12,22 +12,31 @@ It is named after the notice boards in the Witcher games: contracts get posted, 
 
 - **A board, not a chat.** Tasks ("bounties") move through a simple lifecycle: open, claimed, in progress, needs review, done. A kanban view shows them as columns.
 - **Agents talk to it through MCP.** Most AI coding CLIs support MCP, so one small server on your machine works with all of them, whichever company's models they use. Claiming a task is atomic: if two agents try at once, exactly one wins.
-- **Your own accounts, used as intended.** noticeboard works with the CLIs and API keys you already have, the way each provider allows. It doesn't scrape web chats and doesn't reuse your subscription logins.
+- **The plans you already pay for.** noticeboard works with your AI subscriptions through each provider's CLI, the way each provider allows. It doesn't scrape web chats and doesn't reuse your subscription logins.
 - **Local models run boxed.** Local-model agents run inside [ezbx](https://github.com/OranjSvensk/ezbx) sandboxes, which noticeboard drives through ezbx's JSON command-line contract.
 - **One binary.** Written in Go, with the web UI built into the program. No Node, no Docker needed for the board itself.
 
 ## Supported CLIs
 
-noticeboard isn't tied to any one AI company. A CLI can join the board if you run it with your own account or API key, the way its provider allows, and it can reach an MCP server over HTTP with a token. The full rule is in [ADR 0002](docs/decisions/0002-official-clis-and-mcp.md).
+noticeboard isn't tied to any one AI company. A CLI can join the board if it runs on your own subscription plan (a plan plus API keys is fine; API keys only is not), the plan allows the way noticeboard runs it, and it can reach an MCP server over HTTP with a token. The full rule is in [ADR 0002](docs/decisions/0002-official-clis-and-mcp.md).
 
-| Provider | CLI | Status |
-|---|---|---|
-| Anthropic | Claude Code | Tested (MCP spike, 2026-11-28) |
-| OpenAI | Codex CLI | Tested (MCP spike, 2026-11-28) |
-| Google | Antigravity CLI | Not tested yet |
-| Alibaba | Qwen Code | Not tested yet |
+| Provider | CLI | Plan to sign in with | Windows | Status |
+|---|---|---|---|---|
+| Anthropic | Claude Code | Claude plan | Native | **Tested** (2026-11-28) |
+| OpenAI | Codex CLI | ChatGPT plan | Native | **Tested** (2026-11-28) |
+| Google | Antigravity CLI | Google plan (details to check) | To check | Not tested yet |
+| GitHub | Copilot CLI | Copilot plan | Native | Not tested yet |
+| Alibaba | Qwen Code | Qwen plan or Alibaba Cloud Coding Plan | Native | Not tested yet |
+| xAI | Grok Build | Grok plan | Native | Not tested yet |
+| Mistral | Vibe | Mistral plan (to check) | To check | Not tested yet |
+| MiniMax | MiniMax Code | MiniMax Token Plan | To check | Not tested yet |
+| Moonshot | Kimi Code | Kimi Code plan, **interactive use only** | To check | Not tested yet; terminal tab only, never headless |
+| Cursor | Cursor CLI | Cursor plan | WSL only | Not tested yet |
+| Z.ai | Claude Code, which Z.ai supports for its plan | GLM Coding Plan | Native | Not tested yet |
 
-**Tested** means it connected to the board with its own token and was recognised as the right agent. More providers (for example xAI, Mistral, DeepSeek, Moonshot, Zhipu and MiniMax) will be added once their CLIs are checked against the rule. Providers that publish open-weight models can also join as local models, run inside ezbx boxes (0.4), with no account at all.
+- **Tested** means it connected to the board with its own token and was recognised as the right agent. Every other row comes from the provider's own documentation as of 2026-11-28 and may have changed.
+- **Interactive use only** means the plan's terms allow interactive sessions but not scripted, headless runs. noticeboard runs such a CLI only in a terminal tab where you can step in.
+- **Not on the list: DeepSeek.** It has no CLI that runs on a plan; its hosted models are API-key only. Its open-weight models, like those of other providers, can still join as local models inside ezbx boxes (0.4), with no account at all.
 
 ## What it will not be
 

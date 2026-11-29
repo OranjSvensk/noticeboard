@@ -15,7 +15,7 @@ Someone who pays for more than one AI tool, or runs local models, and wants them
 ## Principles
 
 1. **Useful at every version.** Each release stands on its own. If work stops after 0.1, 0.1 is still a working tool.
-2. **Proper doors only, from any provider.** Use CLIs and APIs the way each provider allows, whichever company makes the model. Never scrape web apps, and never reuse subscription login tokens.
+2. **Proper doors only, from any provider.** Use your plans through each provider's CLI, the way it allows, whichever company makes the model. Never scrape web apps, and never reuse subscription login tokens.
 3. **A board, not a platform.** The core is a small, well-specified task board. Everything else (terminals, worktrees, boxes) plugs into it.
 4. **The human decides.** Agents propose and work. A person approves what lands.
 5. **Boring technology.** One Go binary, SQLite, plain HTML. Anyone should be able to read and fix it.
