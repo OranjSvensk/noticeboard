@@ -1,0 +1,42 @@
+{{define "board"}}
+<div class="columns">
+  {{range .Columns}}
+  <section class="column" data-status="{{.Status}}">
+    <h2>{{.Title}} <span class="count">{{len .Cards}}</span></h2>
+    {{range .Cards}}{{template "card" .}}{{end}}
+  </section>
+  {{end}}
+</div>
+{{if .Lane}}
+<details class="lane">
+  <summary>Blocked and cancelled <span class="count">{{.LaneCount}}</span></summary>
+  <div class="columns">
+    {{range .Lane}}
+    <section class="column" data-status="{{.Status}}">
+      <h2>{{.Title}} <span class="count">{{len .Cards}}</span></h2>
+      {{range .Cards}}{{template "card" .}}{{end}}
+    </section>
+    {{end}}
+  </div>
+</details>
+{{end}}
+{{end}}
+
+{{define "card"}}
+<article class="card priority-{{.Priority}}" id="card-{{.ID}}"
+         hx-get="/b/{{.ID}}" hx-target="#detail" hx-trigger="click" tabindex="0">
+  <div class="card-top">
+    <span class="id">{{.ID}}</span>
+    {{if ne .Priority "normal"}}<span class="prio">{{.Priority}}</span>{{end}}
+    {{if .ChildrenTotal}}<span class="kids" title="Sub-bounties done">{{.ChildrenDone}}/{{.ChildrenTotal}} done</span>{{end}}
+  </div>
+  <h3>{{.Title}}</h3>
+  {{if .Labels}}<ul class="labels">{{range .Labels}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .ClaimedBy}}
+  <div class="holder">
+    <span class="dot hue-{{hue .ClaimedBy}}"></span>{{.ClaimedBy}}
+    {{if not .LeaseExpires.IsZero}}<time class="lease" datetime="{{rfc3339 .LeaseExpires}}">{{leaseLeft .LeaseExpires}}</time>{{end}}
+  </div>
+  {{end}}
+</article>
+{{end}}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, registers as "sqlite"
@@ -22,6 +23,39 @@ import (
 type Board struct {
 	w, r  *sql.DB
 	clock Clock
+
+	mu   sync.Mutex
+	subs map[chan struct{}]bool
+}
+
+// Subscribe returns a channel that receives a signal after every change
+// this Board commits, and a function to stop. Signals coalesce: a slow
+// reader gets one signal for many changes, never a backlog. Changes made
+// by another program on the same file are not signalled.
+func (b *Board) Subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	b.mu.Lock()
+	if b.subs == nil {
+		b.subs = map[chan struct{}]bool{}
+	}
+	b.subs[ch] = true
+	b.mu.Unlock()
+	return ch, func() {
+		b.mu.Lock()
+		delete(b.subs, ch)
+		b.mu.Unlock()
+	}
+}
+
+func (b *Board) notify() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch := range b.subs {
+		select {
+		case ch <- struct{}{}:
+		default: // a signal is already waiting
+		}
+	}
 }
 
 func dsn(path string, readOnly bool) string {
@@ -94,6 +128,9 @@ func (b *Board) writeCounting(ctx context.Context, fn func(tx *sql.Tx, now time.
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit: %w", err)
+	}
+	if fn != nil || expired > 0 {
+		b.notify()
 	}
 	return expired, nil
 }

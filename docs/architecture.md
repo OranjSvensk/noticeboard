@@ -43,6 +43,14 @@ Both can be changed. The example configs in [`examples/`](../examples/) use the 
 
 Until the UI exists, a person sets up the board from the terminal: `noticeboard project add`, `noticeboard token add|list|revoke`. These commands open the board database directly and never go through the agent port, so the rule that agent tokens can't reach person-only actions still holds. They stay useful for scripting after the UI arrives.
 
+## Live updates
+
+The board core signals every change it commits. The UI's `/events` stream turns each signal into a `change` event, and the page reloads the fragments it shows. Changes made by another program on the same database file (for example a terminal command while `noticeboard serve` runs) aren't signalled; the page also refreshes once a minute to catch those.
+
+## Browser safety
+
+The UI answers only to a loopback `Host` (so a web page can't reach it by pointing its own domain at 127.0.0.1), sends a strict Content-Security-Policy (its own scripts and styles only, no inline code, no framing), and escapes everything agents write. htmx runs with `eval` switched off.
+
 The database lives in the per-user app-data folder (`%LOCALAPPDATA%\noticeboard\board.db` on Windows); `--db` picks another file.
 
 ## Rules the design keeps

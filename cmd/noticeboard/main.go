@@ -23,6 +23,7 @@ import (
 
 	"github.com/OranjSvensk/noticeboard/internal/board"
 	"github.com/OranjSvensk/noticeboard/internal/mcp"
+	"github.com/OranjSvensk/noticeboard/internal/web"
 )
 
 // version is set at release time with -ldflags.
@@ -31,7 +32,7 @@ var version = "dev"
 const usage = `noticeboard: a bounty board for AI agents
 
 Usage:
-  noticeboard serve [--db PATH] [--addr 127.0.0.1:8765]
+  noticeboard serve [--db PATH] [--addr 127.0.0.1:8765] [--ui-addr 127.0.0.1:8766]
   noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N] [--db PATH]
   noticeboard token add AGENT [--db PATH]
   noticeboard token list [--db PATH]
@@ -114,7 +115,7 @@ func openBoard(ctx context.Context, path string) (*board.Board, error) {
 	return board.Open(ctx, path, nil)
 }
 
-type serveConfig struct{ db, addr string }
+type serveConfig struct{ db, addr, uiAddr string }
 
 // parseServe reads serve's flags and refuses a non-loopback address. It is
 // separate from serve so tests can check the refusal without ever opening
@@ -123,15 +124,21 @@ func parseServe(args []string) (serveConfig, error) {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	db := fs.String("db", defaultDBPath(), "board database file")
 	addr := fs.String("addr", "127.0.0.1:8765", "agent port address (loopback only)")
+	uiAddr := fs.String("ui-addr", "127.0.0.1:8766", "browser UI address (loopback only)")
 	if pos, err := flags(fs, args); err != nil {
 		return serveConfig{}, err
 	} else if len(pos) > 0 {
 		return serveConfig{}, fmt.Errorf("serve takes no arguments, got %q", pos)
 	}
-	if err := checkLoopback(*addr); err != nil {
-		return serveConfig{}, err
+	for _, a := range []string{*addr, *uiAddr} {
+		if err := checkLoopback(a); err != nil {
+			return serveConfig{}, err
+		}
 	}
-	return serveConfig{db: *db, addr: *addr}, nil
+	if *addr == *uiAddr {
+		return serveConfig{}, errors.New("the agent port and the UI port must differ")
+	}
+	return serveConfig{db: *db, addr: *addr, uiAddr: *uiAddr}, nil
 }
 
 // listenLoopback checks the address once more right before listening, so
@@ -178,35 +185,57 @@ func serve(args []string) error {
 		}
 	}()
 
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           mcp.NewHandler(b, mcp.Options{Version: version}),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	ln, err := listenLoopback(*addr)
+	// done tells the UI's live-update streams to end at shutdown.
+	done := make(chan struct{})
+	uiHandler, err := web.NewHandler(b, web.Options{Done: done})
 	if err != nil {
 		return err
 	}
-	log.Printf("noticeboard %s: agents connect to http://%s/mcp (board %s)", version, ln.Addr(), *db)
 
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
+	agentLn, err := listenLoopback(*addr)
+	if err != nil {
+		return err
+	}
+	uiLn, err := listenLoopback(cfg.uiAddr)
+	if err != nil {
+		agentLn.Close()
+		return err
+	}
+	servers := []*http.Server{
+		{Handler: mcp.NewHandler(b, mcp.Options{Version: version}), ReadHeaderTimeout: 10 * time.Second},
+		{Handler: uiHandler, ReadHeaderTimeout: 10 * time.Second},
+	}
+	log.Printf("noticeboard %s (board %s)", version, *db)
+	log.Printf("agents connect to http://%s/mcp", agentLn.Addr())
+	log.Printf("open http://%s/ in your browser", uiLn.Addr())
+
+	errc := make(chan error, 2)
+	go func() { errc <- servers[0].Serve(agentLn) }()
+	go func() { errc <- servers[1].Serve(uiLn) }()
 
 	select {
 	case err := <-errc:
+		for _, s := range servers {
+			s.Close()
+		}
 		return err
 	case <-ctx.Done():
 	}
 	log.Print("shutting down")
+	close(done)
 	// Open event streams would hold Shutdown forever, so give it a deadline
 	// and then close what is left.
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		srv.Close()
+	for _, s := range servers {
+		if err := s.Shutdown(sctx); err != nil {
+			s.Close()
+		}
 	}
-	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	for range servers {
+		if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
 	}
 	return nil
 }

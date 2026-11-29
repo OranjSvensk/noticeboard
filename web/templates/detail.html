@@ -1,0 +1,28 @@
+{{define "detail"}}
+<div class="detail-inner" data-id="{{.Bounty.ID}}"
+     hx-get="/b/{{.Bounty.ID}}" hx-target="#detail" hx-trigger="refresh">
+  <header>
+    <span class="id">{{.Bounty.ID}}</span>
+    <span class="status">{{statusTitle .Bounty.Status}}</span>
+    <button type="button" class="close" data-close-detail aria-label="Close">×</button>
+  </header>
+  <h2>{{.Bounty.Title}}</h2>
+  {{if .Bounty.Description}}<p class="description">{{.Bounty.Description}}</p>{{end}}
+  <dl>
+    <dt>Priority</dt><dd>{{.Bounty.Priority}}</dd>
+    <dt>Created by</dt><dd>{{.Bounty.CreatedBy}}</dd>
+    {{if .Bounty.ClaimedBy}}<dt>Held by</dt><dd>{{.Bounty.ClaimedBy}}{{if not .Bounty.LeaseExpires.IsZero}}, lease {{leaseLeft .Bounty.LeaseExpires}}{{end}}</dd>{{end}}
+    {{if .Bounty.Parent}}<dt>Part of</dt><dd><a href="#" hx-get="/b/{{.Bounty.Parent}}" hx-target="#detail">{{.Bounty.Parent}}</a></dd>{{end}}
+    {{if .Bounty.DependsOn}}<dt>Waits on</dt><dd>{{range $i, $d := .Bounty.DependsOn}}{{if $i}}, {{end}}<a href="#" hx-get="/b/{{$d}}" hx-target="#detail">{{$d}}</a>{{end}}</dd>{{end}}
+    {{if .Bounty.Scope}}<dt>Scope</dt><dd>{{range $i, $s := .Bounty.Scope}}{{if $i}}, {{end}}<code>{{$s}}</code>{{end}}</dd>{{end}}
+    {{if .Bounty.Labels}}<dt>Labels</dt><dd>{{range $i, $l := .Bounty.Labels}}{{if $i}}, {{end}}{{$l}}{{end}}</dd>{{end}}
+    {{if .Bounty.ChildrenTotal}}<dt>Sub-bounties</dt><dd>{{.Bounty.ChildrenDone}}/{{.Bounty.ChildrenTotal}} done</dd>{{end}}
+  </dl>
+  <h3>Notes</h3>
+  {{if .Notes}}
+  <ol class="notes">
+    {{range .Notes}}<li><span class="who">{{.Author}}</span> <time datetime="{{rfc3339 .At}}">{{clock .At}}</time><p>{{.Text}}</p></li>{{end}}
+  </ol>
+  {{else}}<p class="muted">No notes yet.</p>{{end}}
+</div>
+{{end}}

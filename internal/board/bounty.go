@@ -46,6 +46,28 @@ func (b *Board) CreateProject(ctx context.Context, a Actor, p Project) (Project,
 	return p, err
 }
 
+// ListProjects returns every project, by key. Agents see project keys in
+// bounties anyway, so anyone may list them.
+func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
+	if err := a.check(); err != nil {
+		return nil, err
+	}
+	rows, err := b.r.QueryContext(ctx, `SELECT key, name, lease_minutes, max_active FROM projects ORDER BY key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Project
+	for rows.Next() {
+		var p Project
+		if err := rows.Scan(&p.Key, &p.Name, &p.LeaseMinutes, &p.MaxActive); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 func loadProject(ctx context.Context, q querier, key string) (Project, error) {
 	p := Project{Key: key}
 	err := q.QueryRowContext(ctx,
@@ -207,6 +229,13 @@ func (b *Board) List(ctx context.Context, a Actor, f Filter) ([]*Bounty, error) 
 	if f.Label != "" {
 		where = append(where, "EXISTS (SELECT 1 FROM json_each(labels) WHERE value = ?)")
 		args = append(args, f.Label)
+	}
+	if len(f.Priorities) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(f.Priorities)), ",")
+		where = append(where, "priority IN ("+marks+")")
+		for _, p := range f.Priorities {
+			args = append(args, p)
+		}
 	}
 	if f.ClaimedBy != "" {
 		where, args = append(where, "claimed_by = ?"), append(args, f.ClaimedBy)

@@ -149,11 +149,12 @@ type NewBounty struct {
 
 // Filter narrows List. Empty fields match everything.
 type Filter struct {
-	Project   string
-	Statuses  []Status
-	Label     string
-	ClaimedBy string
-	Parent    string
+	Project    string
+	Statuses   []Status
+	Label      string
+	Priorities []Priority
+	ClaimedBy  string
+	Parent     string
 	// Claimable keeps only open bounties whose dependencies are all done.
 	Claimable bool
 }

@@ -22,14 +22,19 @@ func TestCheckLoopback(t *testing.T) {
 // serve's flags are checked through parseServe, never by running serve,
 // so a broken check fails here instead of opening a port.
 func TestServeRefusesNetworkAddress(t *testing.T) {
-	for _, bad := range []string{"0.0.0.0:8765", ":8765", "[::]:8765"} {
-		if _, err := parseServe([]string{"--addr", bad}); err == nil || !strings.Contains(err.Error(), "not loopback") {
-			t.Errorf("serve --addr %s: %v, want refused", bad, err)
+	for _, flag := range []string{"--addr", "--ui-addr"} {
+		for _, bad := range []string{"0.0.0.0:8765", ":8765", "[::]:8765"} {
+			if _, err := parseServe([]string{flag, bad}); err == nil || !strings.Contains(err.Error(), "not loopback") {
+				t.Errorf("serve %s %s: %v, want refused", flag, bad, err)
+			}
 		}
 	}
 	cfg, err := parseServe([]string{"--db", "x.db"})
-	if err != nil || cfg.addr != "127.0.0.1:8765" || cfg.db != "x.db" {
+	if err != nil || cfg.addr != "127.0.0.1:8765" || cfg.uiAddr != "127.0.0.1:8766" || cfg.db != "x.db" {
 		t.Fatalf("defaults: %+v, %v", cfg, err)
+	}
+	if _, err := parseServe([]string{"--ui-addr", "127.0.0.1:8765"}); err == nil {
+		t.Fatal("same port for agents and UI accepted")
 	}
 	if _, err := parseServe([]string{"extra"}); err == nil {
 		t.Fatal("stray argument accepted")

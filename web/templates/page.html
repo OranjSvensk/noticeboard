@@ -1,0 +1,52 @@
+{{define "page"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+<title>{{if .Project.Key}}{{.Project.Key}} · {{end}}noticeboard</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <h1><a href="/">noticeboard</a></h1>
+  {{if .Projects}}
+  <nav class="projects" aria-label="Projects">
+    {{range .Projects}}<a href="/p/{{.Key}}"{{if eq .Key $.Project.Key}} aria-current="page"{{end}}>{{.Key}}</a>{{end}}
+  </nav>
+  {{end}}
+  <span id="live" class="live" title="Live updates">live</span>
+</header>
+{{if .Project.Key}}
+<main>
+  <form id="filters" class="filters"
+        hx-get="/p/{{.Project.Key}}/board" hx-target="#board" hx-trigger="change" hx-push-url="false">
+    <label>Agent
+      <select name="agent"><option value="">all</option>{{range .Agents}}<option{{if eq . $.Filter.Agent}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+    <label>Label
+      <select name="label"><option value="">all</option>{{range .Labels}}<option{{if eq . $.Filter.Label}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+    <label>Priority
+      <select name="priority">
+        <option value="">all</option>
+        {{range .Priorities}}<option{{if eq . $.Filter.Priority}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </label>
+  </form>
+  <div id="board" hx-get="/p/{{.Project.Key}}/board" hx-trigger="refresh, every 60s" hx-include="#filters">
+    {{template "board" .}}
+  </div>
+</main>
+<aside id="detail" class="detail" aria-live="polite"></aside>
+{{else}}
+<main class="empty">
+  <p>No projects yet. Add one from a terminal:</p>
+  <pre>noticeboard project add NB "My project"</pre>
+</main>
+{{end}}
+</body>
+</html>
+{{end}}
