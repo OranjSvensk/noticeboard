@@ -13,9 +13,11 @@
  |  internal/ezbx    drive boxes via ezbx JSON contract[0.4]|
  +--------^-----------------^------------------------^-----+
           |                 |                        |
-   claude / codex /     local-model agents      worktrees (git)
-   antigravity (MCP)    inside ezbx boxes             [0.3]
-   (agent port, /mcp)   (via ezbx gateway, /mcp)
+   any MCP CLI          local-model agents      worktrees (git)
+   (claude, codex,      inside ezbx boxes             [0.3]
+   antigravity, qwen    (via ezbx gateway, /mcp)
+   code, ...)
+   agent port, /mcp
 ```
 
 ## Pieces

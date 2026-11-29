@@ -4,7 +4,7 @@ These are fences. Adding to the project means checking this list first.
 
 - **No chat UI of our own.** Agents keep their own interfaces. noticeboard hosts them and coordinates them; it doesn't replace them.
 - **No new agent framework or harness.** Local models use existing harnesses, run inside ezbx boxes.
-- **No scraping web chats, and no reusing subscription logins.** Official CLIs and APIs only.
+- **No scraping web chats, and no reusing subscription logins.** Only CLIs and APIs used the way their provider allows (see [ADR 0002](decisions/0002-official-clis-and-mcp.md)).
 - **No reselling, proxying or sharing of subscriptions.** Each person uses their own.
 - **No cloud service.** Everything runs on the user's machine. No accounts, no telemetry.
 - **No in-app economy, XP, themes or "studio" editions.** The board is a work tool.
