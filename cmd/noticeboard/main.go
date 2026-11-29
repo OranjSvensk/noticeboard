@@ -23,6 +23,7 @@ import (
 
 	"github.com/OranjSvensk/noticeboard/internal/board"
 	"github.com/OranjSvensk/noticeboard/internal/mcp"
+	"github.com/OranjSvensk/noticeboard/internal/snapshot"
 	"github.com/OranjSvensk/noticeboard/internal/web"
 )
 
@@ -33,7 +34,9 @@ const usage = `noticeboard: a bounty board for AI agents
 
 Usage:
   noticeboard serve [--db PATH] [--addr 127.0.0.1:8765] [--ui-addr 127.0.0.1:8766]
-  noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N] [--refuse-overlap] [--db PATH]
+  noticeboard project add KEY [NAME] [--folder PATH] [--lease-minutes N] [--max-active N] [--refuse-overlap] [--db PATH]
+  noticeboard project folder KEY [PATH] [--db PATH]
+  noticeboard export KEY [--out FILE] [--db PATH]
   noticeboard token add AGENT [--db PATH]
   noticeboard token list [--db PATH]
   noticeboard token revoke AGENT [--db PATH]
@@ -61,6 +64,8 @@ func run(args []string, out io.Writer) error {
 		return project(args[1:], out)
 	case "token":
 		return token(args[1:], out)
+	case "export":
+		return export(args[1:], out)
 	case "version", "--version":
 		fmt.Fprintln(out, "noticeboard", version)
 		return nil
@@ -166,6 +171,9 @@ func serve(args []string) error {
 	}
 	defer b.Close()
 
+	// Keep each project's BOARD.md (if it has a folder) up to date.
+	go snapshot.Keep(ctx, b, 500*time.Millisecond, log.Printf)
+
 	// Return lapsed claims once a minute, so the board catches up even when
 	// no one writes.
 	go func() {
@@ -256,15 +264,34 @@ func checkLoopback(addr string) error {
 	return fmt.Errorf("address %q is not loopback; noticeboard only listens on 127.0.0.1, ::1 or localhost", addr)
 }
 
+// folderArg checks a project folder and makes it absolute. "" clears it.
+func folderArg(f string) (string, error) {
+	if f == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(f)
+	if err != nil {
+		return "", err
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("folder %s doesn't exist", abs)
+	}
+	return abs, nil
+}
+
 func project(args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "folder" {
+		return projectFolder(args[1:], out)
+	}
 	if len(args) == 0 || args[0] != "add" {
-		return errors.New("usage: noticeboard project add KEY [NAME] [--lease-minutes N] [--max-active N]")
+		return errors.New("usage: noticeboard project add KEY [NAME] [flags] | noticeboard project folder KEY [PATH]")
 	}
 	fs := flag.NewFlagSet("project add", flag.ContinueOnError)
 	db := fs.String("db", defaultDBPath(), "board database file")
 	lease := fs.Int("lease-minutes", 0, "how long a claim lasts without a note (default 30)")
 	maxActive := fs.Int("max-active", 0, "claims one agent may hold at once (default 1, -1 for no limit)")
 	refuse := fs.Bool("refuse-overlap", false, "refuse claims whose scope overlaps active work (default: warn)")
+	folder := fs.String("folder", "", "folder for the project's BOARD.md snapshot, usually its repo")
 	pos, err := flags(fs, args[1:])
 	if err != nil {
 		return err
@@ -272,7 +299,11 @@ func project(args []string, out io.Writer) error {
 	if len(pos) < 1 || len(pos) > 2 {
 		return errors.New("usage: noticeboard project add KEY [NAME]")
 	}
-	p := board.Project{Key: pos[0], LeaseMinutes: *lease, MaxActive: *maxActive, RefuseOverlap: *refuse}
+	dir, err := folderArg(*folder)
+	if err != nil {
+		return err
+	}
+	p := board.Project{Key: pos[0], LeaseMinutes: *lease, MaxActive: *maxActive, RefuseOverlap: *refuse, Folder: dir}
 	if len(pos) == 2 {
 		p.Name = pos[1]
 	}
@@ -297,7 +328,83 @@ func project(args []string, out io.Writer) error {
 	} else {
 		fmt.Fprintln(out, "overlapping scopes warned about.")
 	}
+	if p.Folder != "" {
+		fmt.Fprintf(out, "noticeboard serve keeps %s up to date.\n", filepath.Join(p.Folder, snapshot.FileName))
+	}
 	return nil
+}
+
+// projectFolder sets or clears where a project's BOARD.md goes.
+func projectFolder(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("project folder", flag.ContinueOnError)
+	db := fs.String("db", defaultDBPath(), "board database file")
+	pos, err := flags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) < 1 || len(pos) > 2 {
+		return errors.New(`usage: noticeboard project folder KEY [PATH]   (no PATH: stop writing BOARD.md)`)
+	}
+	dir := ""
+	if len(pos) == 2 {
+		if dir, err = folderArg(pos[1]); err != nil {
+			return err
+		}
+	}
+	ctx := context.Background()
+	b, err := openBoard(ctx, *db)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	if err := b.SetProjectFolder(ctx, board.PersonActor(), pos[0], dir); err != nil {
+		return err
+	}
+	if dir == "" {
+		fmt.Fprintf(out, "%s no longer writes BOARD.md. An existing file is left as it is.\n", pos[0])
+	} else {
+		fmt.Fprintf(out, "noticeboard serve keeps %s up to date.\n", filepath.Join(dir, snapshot.FileName))
+	}
+	return nil
+}
+
+// export prints a project's snapshot, or writes it with --out.
+func export(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	db := fs.String("db", defaultDBPath(), "board database file")
+	to := fs.String("out", "", "write to this file instead of printing")
+	pos, err := flags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: noticeboard export KEY [--out FILE]")
+	}
+	ctx := context.Background()
+	b, err := openBoard(ctx, *db)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	projects, err := b.ListProjects(ctx, board.PersonActor())
+	if err != nil {
+		return err
+	}
+	for _, p := range projects {
+		if p.Key != pos[0] {
+			continue
+		}
+		data, err := snapshot.Render(ctx, b, p, time.Now())
+		if err != nil {
+			return err
+		}
+		if *to != "" {
+			return os.WriteFile(*to, data, 0o644)
+		}
+		_, err = out.Write(data)
+		return err
+	}
+	return fmt.Errorf("no project %s", pos[0])
 }
 
 func token(args []string, out io.Writer) error {

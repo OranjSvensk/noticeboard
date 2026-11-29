@@ -124,7 +124,9 @@ Kanban is a view over the same data, not a separate feature. The columns are the
 
 ## 6. Storage
 
-SQLite (a single file in the user's app-data folder, never in the project repo), using a pure-Go driver so no C compiler is needed. There is no per-repo database: a binary file in git can't be merged. A project's bounties are exported to `BOARD.md` on every change; the file is a snapshot, never read back as the source of truth.
+SQLite (a single file in the user's app-data folder, never in the project repo), using a pure-Go driver so no C compiler is needed. There is no per-repo database: a binary file in git can't be merged.
+
+**`BOARD.md`.** A project can have a folder, usually its repo (`noticeboard project add KEY --folder PATH`, or `noticeboard project folder KEY PATH` later). While `noticeboard serve` runs, it rewrites `<folder>/BOARD.md` half a second after changes, replacing the file in one step so no one reads half of it. The snapshot shows what any agent may see (no unapproved proposals), keeps every title on one line, and says it is read-only. noticeboard never edits `.gitignore`: committing or ignoring `BOARD.md` is the project's choice. `noticeboard export KEY` prints the same snapshot on demand. A project's bounties are exported to `BOARD.md` on every change; the file is a snapshot, never read back as the source of truth.
 
 ## 7. Settled questions
 

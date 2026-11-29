@@ -8,7 +8,12 @@ import (
 
 // schemaVersion is stored in SQLite's user_version. Each later change to
 // the tables adds a step to migrate and raises this number.
-const schemaVersion = 3
+const schemaVersion = 4
+
+// schemaV4 gives a project an optional folder for its BOARD.md snapshot.
+var schemaV4 = []string{
+	`ALTER TABLE projects ADD COLUMN folder TEXT NOT NULL DEFAULT ''`,
+}
 
 // schemaV3 lets a project refuse claims whose scope overlaps active work.
 var schemaV3 = []string{
@@ -88,7 +93,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("board database has schema %d; this noticeboard only knows up to %d", v, schemaVersion)
 	}
 	// Each step runs once, in order, from the version the file is at.
-	steps := [][]string{schemaV1, schemaV2, schemaV3}
+	steps := [][]string{schemaV1, schemaV2, schemaV3, schemaV4}
 	for i := v; i < schemaVersion; i++ {
 		for _, stmt := range steps[i] {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {

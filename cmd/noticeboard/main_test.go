@@ -81,3 +81,29 @@ func TestProjectAndTokenCommands(t *testing.T) {
 		t.Fatal("unknown command accepted")
 	}
 }
+
+func TestFolderAndExportCommands(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "board.db")
+	repo := t.TempDir()
+	if _, err := runOut(t, "project", "add", "NB", "--db", db, "--folder", filepath.Join(repo, "missing")); err == nil {
+		t.Fatal("a missing folder was accepted")
+	}
+	out, err := runOut(t, "project", "add", "NB", "--db", db, "--folder", repo)
+	if err != nil || !strings.Contains(out, "BOARD.md") {
+		t.Fatalf("project add --folder: %q, %v", out, err)
+	}
+	out, err = runOut(t, "export", "NB", "--db", db)
+	if err != nil || !strings.HasPrefix(out, "# NB board") {
+		t.Fatalf("export: %q, %v", out, err)
+	}
+	file := filepath.Join(t.TempDir(), "snap.md")
+	if _, err := runOut(t, "export", "NB", "--db", db, "--out", file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runOut(t, "export", "ZZ", "--db", db); err == nil {
+		t.Fatal("export of a missing project succeeded")
+	}
+	if out, err = runOut(t, "project", "folder", "NB", "--db", db); err != nil || !strings.Contains(out, "no longer") {
+		t.Fatalf("clear folder: %q, %v", out, err)
+	}
+}

@@ -98,6 +98,9 @@ type Project struct {
 	// RefuseOverlap turns the scope-overlap warning into a refusal: a claim
 	// whose scope overlaps another active claim fails.
 	RefuseOverlap bool
+	// Folder, if set, is where the BOARD.md snapshot is written, usually
+	// the project's repo. Empty means no snapshot file.
+	Folder string
 }
 
 const (

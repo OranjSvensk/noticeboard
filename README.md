@@ -71,6 +71,7 @@ cmd/noticeboard/    the program's entry point
 internal/board/     bounties, the state machine, SQLite storage
 internal/mcp/       the MCP server agents talk to
 internal/web/       HTTP API, live updates, the embedded UI server
+internal/snapshot/  the read-only BOARD.md snapshot
 internal/runner/    starting and supervising agent processes (later versions)
 internal/ezbx/      driving ezbx boxes through its JSON contract (later versions)
 web/                templates and static files, embedded into the binary

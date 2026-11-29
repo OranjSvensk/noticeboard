@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -36,8 +37,8 @@ func (b *Board) CreateProject(ctx context.Context, a Actor, p Project) (Project,
 	}
 	err := b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO projects (key, name, lease_minutes, max_active, refuse_overlap) VALUES (?, ?, ?, ?, ?)`,
-			p.Key, p.Name, p.LeaseMinutes, p.MaxActive, p.RefuseOverlap)
+			`INSERT INTO projects (key, name, lease_minutes, max_active, refuse_overlap, folder) VALUES (?, ?, ?, ?, ?, ?)`,
+			p.Key, p.Name, p.LeaseMinutes, p.MaxActive, p.RefuseOverlap, p.Folder)
 		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("%w: project %s already exists", ErrInvalid, p.Key)
 		}
@@ -52,7 +53,7 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 	if err := a.check(); err != nil {
 		return nil, err
 	}
-	rows, err := b.r.QueryContext(ctx, `SELECT key, name, lease_minutes, max_active, refuse_overlap FROM projects ORDER BY key`)
+	rows, err := b.r.QueryContext(ctx, `SELECT key, name, lease_minutes, max_active, refuse_overlap, folder FROM projects ORDER BY key`)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +61,7 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 	var out []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.Key, &p.Name, &p.LeaseMinutes, &p.MaxActive, &p.RefuseOverlap); err != nil {
+		if err := rows.Scan(&p.Key, &p.Name, &p.LeaseMinutes, &p.MaxActive, &p.RefuseOverlap, &p.Folder); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -68,11 +69,32 @@ func (b *Board) ListProjects(ctx context.Context, a Actor) ([]Project, error) {
 	return out, rows.Err()
 }
 
+// SetProjectFolder sets or clears (with "") where a project's BOARD.md
+// goes. Only a person may do this. The folder must be an absolute path.
+func (b *Board) SetProjectFolder(ctx context.Context, a Actor, key, folder string) error {
+	if a.Kind != Person {
+		return fmt.Errorf("%w: only a person sets a project's folder", ErrNotAllowed)
+	}
+	if folder != "" && !filepath.IsAbs(folder) {
+		return fmt.Errorf("%w: folder %q must be an absolute path", ErrInvalid, folder)
+	}
+	return b.write(ctx, func(tx *sql.Tx, _ time.Time) error {
+		res, err := tx.ExecContext(ctx, `UPDATE projects SET folder = ? WHERE key = ?`, folder, key)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: project %s", ErrNotFound, key)
+		}
+		return nil
+	})
+}
+
 func loadProject(ctx context.Context, q querier, key string) (Project, error) {
 	p := Project{Key: key}
 	err := q.QueryRowContext(ctx,
-		`SELECT name, lease_minutes, max_active, refuse_overlap FROM projects WHERE key = ?`, key).
-		Scan(&p.Name, &p.LeaseMinutes, &p.MaxActive, &p.RefuseOverlap)
+		`SELECT name, lease_minutes, max_active, refuse_overlap, folder FROM projects WHERE key = ?`, key).
+		Scan(&p.Name, &p.LeaseMinutes, &p.MaxActive, &p.RefuseOverlap, &p.Folder)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, fmt.Errorf("%w: project %s", ErrNotFound, key)
 	}
