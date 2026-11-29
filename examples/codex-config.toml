@@ -1,0 +1,10 @@
+# noticeboard for Codex CLI. Paste into ~/.codex/config.toml.
+# The token is read from the NOTICEBOARD_TOKEN environment variable,
+# so this file holds no secret.
+
+[mcp_servers.noticeboard]
+url = "http://127.0.0.1:8765/mcp"
+bearer_token_env_var = "NOTICEBOARD_TOKEN"
+# Without this, scripted runs (codex exec) refuse every board tool call.
+# The board's tools only touch the board.
+default_tools_approval_mode = "approve"

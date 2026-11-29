@@ -30,6 +30,15 @@
 - **ezbx (`internal/ezbx`, v0.4).** Runs `ezbx create/start/exec/status/stop/destroy --json` and follows `ezbx events --jsonl`. Per ezbx's runtime contract, ezbx owns isolation and routing; noticeboard owns worktrees, the board, approvals and agent tokens. Before using the board route it checks `ezbx version --json` for contract version 1 and the `board-route` feature, and falls back to a per-box folder if they're missing (see [ADR 0003](decisions/0003-box-to-board-link.md)).
 - **Linux forwarder (v0.4, native Linux only).** On Docker Desktop, boxes reach the agent port on host loopback through ezbx's gateway. Native Linux has no such bridge, so a small forwarder accepts connections from the Docker bridge and passes them only to the agent port's `/mcp` on loopback.
 
+## Default ports
+
+| Port | What listens | Default |
+|---|---|---|
+| Agent port | MCP at `/mcp`, agent tokens only | `127.0.0.1:8765` |
+| UI port | Browser UI, JSON API, server-sent events | `127.0.0.1:8766` |
+
+Both can be changed. The example configs in [`examples/`](../examples/) use the agent port default.
+
 ## Rules the design keeps
 
 - Loopback only. The board's own ports never listen beyond loopback; the Linux forwarder is the one narrow exception, and it only reaches `/mcp`. No outbound connections made by the board.
